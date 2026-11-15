@@ -1,756 +1,192 @@
 <!DOCTYPE html>
 <html lang="vi">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Đăng Nhập - Bệnh viện Đa khoa Tâm Trí Sài Gòn | DICOM Gateway</title>
+    <title>Đăng nhập — DICOM Gateway</title>
     <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
-    <link rel="shortcut icon" type="image/x-icon" href="/static/favicon.ico">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
-    <script>
-        window.config = {
-            whiteLabeling: {
-                createLogoComponentFn: function () {
-                    return `
-                    <div style="display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 10px;">
-                        <img src="/static/logo.png" alt="Logo BV Tâm Trí Sài Gòn" style="height: 48px; width: auto; object-fit: contain; background: #ffffff; padding: 4px 10px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);">
-                    </div>
-                    <h1 style="font-size: 16px; font-weight: 700; color: #ffffff; line-height: 1.3;">Bệnh viện Đa khoa Tâm Trí Sài Gòn</h1>
-                    <p style="font-size: 11px; font-weight: 600; color: var(--primary-light); text-transform: uppercase; letter-spacing: 0.8px; margin-top: 3px;">DICOM Gateway Service</p>
-                    `;
-                }
-            }
-        };
-    </script>
+    <script>try { const t = localStorage.getItem('ttsg_theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+    <link rel="stylesheet" href="/static/ui/odoo.css">
     <style>
-        :root {
-            --bg-dark: #090c29;
-            --card-bg: rgba(11, 26, 66, 0.92);
-            --card-sub: rgba(4, 28, 74, 0.85);
-            --card-border: rgba(52, 140, 253, 0.22);
-            --card-border-glow: rgba(52, 140, 253, 0.45);
-            --primary: #0944b3;
-            --primary-navy: #0d3880;
-            --primary-active: #348cfd;
-            --primary-light: #5acce6;
-            --secondary-dark: #041c4a;
-            --success: #05d97c;
-            --success-bg: rgba(5, 217, 124, 0.12);
-            --success-border: rgba(5, 217, 124, 0.3);
-            --success-text: #05d97c;
-            --warning: #f59e0b;
-            --danger: #ef4444;
-            --danger-bg: rgba(239, 68, 68, 0.12);
-            --danger-border: rgba(239, 68, 68, 0.3);
-            --danger-text: #f87171;
-            --text-main: #ffffff;
-            --text-muted: #a19fad;
-            --text-sub: #cbd5e1;
-            --input-bg: rgba(4, 28, 74, 0.85);
-            --radius-sm: 6px;
-            --radius-md: 10px;
-            --radius-lg: 14px;
-        }
-
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-
-        body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            background: radial-gradient(circle at 50% 0%, #0b1a42 0%, #090c29 100%);
-            color: var(--text-main);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 1.5rem;
-        }
-
-        .svg-icon {
-            width: 1.1em;
-            height: 1.1em;
-            display: inline-block;
-            stroke: currentColor;
-            fill: none;
-            stroke-width: 2;
-            stroke-linecap: round;
-            stroke-linejoin: round;
-            vertical-align: -0.15em;
-            flex-shrink: 0;
-        }
-        .svg-icon.xs { width: 14px; height: 14px; }
-        .svg-icon.sm { width: 16px; height: 16px; }
-        .svg-icon.md { width: 20px; height: 20px; }
-
-        .login-card {
-            background: var(--card-bg);
-            border: 1px solid var(--card-border);
-            border-radius: var(--radius-lg);
-            width: 100%;
-            max-width: 440px;
-            padding: 2rem;
-            box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.6), 0 0 20px rgba(52, 140, 253, 0.12);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            animation: fadeIn 0.3s ease-out;
-        }
-
-        @keyframes fadeIn {
-            from {
-                opacity: 0;
-                transform: translateY(8px);
-            }
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        /* Icon Badge Containers */
-        .icon-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: var(--radius-md);
-            background: rgba(52, 140, 253, 0.12);
-            border: 1px solid rgba(52, 140, 253, 0.25);
-            color: var(--primary-light);
-            flex-shrink: 0;
-            transition: all 0.2s ease;
-        }
-        .icon-badge.sm { width: 26px; height: 26px; font-size: 13px; border-radius: 6px; }
-        .icon-badge.md { width: 34px; height: 34px; font-size: 16px; border-radius: 8px; }
-
-        .logo-header {
-            text-align: center;
-            margin-bottom: 1.3rem;
-        }
-
-        /* Segmented Mode Switch */
-        .login-mode-tabs {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            background: var(--card-sub);
-            padding: 4px;
-            border-radius: var(--radius-md);
-            border: 1px solid var(--card-border);
-            margin-bottom: 1.3rem;
-            gap: 4px;
-        }
-
-        .mode-tab-btn {
-            background: transparent;
-            border: 1px solid transparent;
-            color: var(--text-muted);
-            padding: 8px 12px;
-            font-size: 12.5px;
-            font-weight: 600;
-            border-radius: var(--radius-sm);
-            cursor: pointer;
-            transition: all 0.2s ease;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-        }
-
-        .mode-tab-btn:hover {
-            color: var(--text-main);
-            background: rgba(52, 140, 253, 0.08);
-        }
-
-        .mode-tab-btn.active {
-            background: var(--primary-navy);
-            color: #ffffff;
-            font-weight: 700;
-            border-color: rgba(52, 140, 253, 0.4);
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-        }
-
-        .form-group {
-            margin-bottom: 1.1rem;
-        }
-
-        .form-group label {
-            display: block;
-            font-size: 11px;
-            font-weight: 700;
-            color: var(--text-muted);
-            margin-bottom: 6px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-
-        .input-wrapper {
-            position: relative;
-            display: flex;
-            align-items: center;
-        }
-
-        .input-icon {
-            position: absolute;
-            left: 12px;
-            color: var(--primary-light);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            pointer-events: none;
-        }
-
-        .form-control {
-            width: 100%;
-            background: var(--input-bg);
-            border: 1px solid var(--card-border);
-            border-radius: var(--radius-sm);
-            padding: 9px 12px 9px 38px;
-            color: var(--text-main);
-            font-size: 13px;
-            font-family: inherit;
-            outline: none;
-            transition: all 0.2s ease;
-        }
-
-        .form-control:focus {
-            border-color: var(--primary-active);
-            box-shadow: 0 0 0 2px rgba(52, 140, 253, 0.2);
-            background: #040e24;
-        }
-
-        select.form-control {
-            cursor: pointer;
-            appearance: none;
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%235acce6'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
-            background-repeat: no-repeat;
-            background-position: right 12px center;
-            background-size: 14px;
-            padding-right: 36px;
-        }
-
-        .station-preview-box {
-            background: var(--card-sub);
-            border: 1px solid var(--card-border);
-            border-radius: var(--radius-sm);
-            padding: 9px 12px;
-            margin-bottom: 1.1rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
-
-        .station-preview-title {
-            font-size: 12.5px;
-            font-weight: 700;
-            color: var(--text-main);
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .station-preview-dept {
-            font-size: 11px;
-            color: var(--text-muted);
-            margin-top: 2px;
-        }
-
-        .modality-badges-group {
-            display: flex;
-            gap: 4px;
-            flex-wrap: wrap;
-        }
-
-        .mod-badge {
-            background: var(--success-bg);
-            color: var(--success-text);
-            border: 1px solid var(--success-border);
-            border-radius: 4px;
-            padding: 2px 6px;
-            font-size: 10.5px;
-            font-weight: 700;
-        }
-
-        .btn-toggle-pwd {
-            position: absolute;
-            right: 12px;
-            background: none;
-            border: none;
-            color: var(--text-muted);
-            cursor: pointer;
-            font-size: 14px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transition: color 0.2s;
-        }
-
-        .btn-toggle-pwd:hover {
-            color: var(--text-main);
-        }
-
-        .remember-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 1.3rem;
-            font-size: 12.5px;
-            color: var(--text-muted);
-        }
-
-        .remember-label {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            cursor: pointer;
-        }
-
-        .remember-label input {
-            cursor: pointer;
-        }
-
-        .btn-submit {
-            width: 100%;
-            background: var(--primary-navy);
-            color: #ffffff;
-            border: 1px solid rgba(52, 140, 253, 0.4);
-            border-radius: var(--radius-sm);
-            padding: 10px 14px;
-            font-size: 13.5px;
-            font-weight: 700;
-            font-family: inherit;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-            transition: all 0.2s ease;
-        }
-
-        .btn-submit:hover {
-            background: #114294;
-            border-color: var(--primary-active);
-            box-shadow: 0 4px 12px rgba(52, 140, 253, 0.25);
-        }
-
-        .btn-submit:active {
-            transform: scale(0.99);
-        }
-
-        .btn-submit:disabled {
-            opacity: 0.6;
-            cursor: not-allowed;
-            transform: none;
-        }
-
-        .alert-box {
-            padding: 9px 12px;
-            border-radius: var(--radius-sm);
-            font-size: 12.5px;
-            margin-bottom: 1rem;
-            display: none;
-        }
-
-        .alert-error {
-            background: var(--danger-bg);
-            border: 1px solid var(--danger-border);
-            color: var(--danger-text);
-        }
+        body { display: flex; align-items: flex-start; justify-content: center; min-height: 100vh; padding: 56px 16px 32px;
+            background: linear-gradient(170deg, var(--o-brand-soft) 0%, var(--o-bg) 50%); }
+        .login { width: 100%; max-width: 400px; }
+        .login-card { background: var(--o-surface); border: 1px solid var(--o-border); border-radius: var(--o-radius-lg); box-shadow: var(--o-shadow); padding: 28px 28px 22px; }
+        .login-brand { text-align: center; margin-bottom: 22px; }
+        .login-brand img { height: 56px; width: auto; background: #fff; border-radius: 8px; padding: 4px 10px; }
+        .login-brand h1 { font-size: 17px; margin-top: 12px; }
+        .login-brand p { font-size: 13px; color: var(--o-muted); }
+        .login .o-btn-group { display: flex; margin-bottom: 18px; }
+        .login .o-btn-group .o-btn { flex: 1; }
+        .field { margin-bottom: 14px; }
+        .field label { display: block; font-weight: 600; color: var(--o-text-strong); margin-bottom: 4px; font-size: 13.5px; }
+        .field .hint { font-weight: 400; color: var(--o-muted); }
+        .pwd-wrap { position: relative; }
+        .pwd-wrap .o-input { padding-right: 38px; }
+        .pwd-wrap button { position: absolute; right: 2px; top: 2px; height: 28px; width: 32px; border: 0; background: transparent; color: var(--o-muted); cursor: pointer; border-radius: var(--o-radius); }
+        .pwd-wrap button:hover { color: var(--o-text-strong); }
+        .station-preview { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 10px 12px; margin: -4px 0 14px;
+            border-radius: var(--o-radius); background: var(--o-surface-2); font-size: 13px; }
+        .submit { width: 100%; height: 38px; font-size: 15px; margin-top: 4px; }
+        .login-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 16px; font-size: 13px; color: var(--o-muted); flex-wrap: wrap; }
+        #alert-msg { display: none; margin-bottom: 14px; }
     </style>
 </head>
-
 <body>
-
-    <!-- Monochromatic Medical Icon Sprite (SVG Symbols) -->
-    <svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
-        <symbol id="icon-building" viewBox="0 0 24 24">
-            <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
-            <line x1="9" y1="22" x2="9" y2="22.01"></line>
-            <line x1="15" y1="22" x2="15" y2="22.01"></line>
-            <line x1="8" y1="6" x2="8.01" y2="6"></line>
-            <line x1="12" y1="6" x2="12.01" y2="6"></line>
-            <line x1="16" y1="6" x2="16.01" y2="6"></line>
-            <line x1="8" y1="10" x2="8.01" y2="10"></line>
-            <line x1="12" y1="10" x2="12.01" y2="10"></line>
-            <line x1="16" y1="10" x2="16.01" y2="10"></line>
-            <line x1="8" y1="14" x2="8.01" y2="14"></line>
-            <line x1="12" y1="14" x2="12.01" y2="14"></line>
-            <line x1="16" y1="14" x2="16.01" y2="14"></line>
-        </symbol>
-        <symbol id="icon-shield" viewBox="0 0 24 24">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-        </symbol>
-        <symbol id="icon-user" viewBox="0 0 24 24">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-            <circle cx="12" cy="7" r="4"></circle>
-        </symbol>
-        <symbol id="icon-lock" viewBox="0 0 24 24">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-        </symbol>
-        <symbol id="icon-eye" viewBox="0 0 24 24">
-            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-            <circle cx="12" cy="12" r="3"></circle>
-        </symbol>
-        <symbol id="icon-eye-off" viewBox="0 0 24 24">
-            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
-            <line x1="1" y1="1" x2="23" y2="23"></line>
-        </symbol>
-        <symbol id="icon-send" viewBox="0 0 24 24">
-            <line x1="22" y1="2" x2="11" y2="13"></line>
-            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-        </symbol>
-        <symbol id="icon-refresh" viewBox="0 0 24 24">
-            <polyline points="23 4 23 10 17 10"></polyline>
-            <polyline points="1 20 1 14 7 14"></polyline>
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-        </symbol>
-        <symbol id="icon-terminal" viewBox="0 0 24 24">
-            <polyline points="4 17 10 11 4 5"></polyline>
-            <line x1="12" y1="19" x2="20" y2="19"></line>
-        </symbol>
-    </svg>
-
-
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
+</svg>
+<div class="login">
     <div class="login-card">
-        <div class="logo-header" id="app-login-header">
-            <img src="/static/logo.png" class="logo-img" alt="Logo BV Tâm Trí Sài Gòn" style="height: 48px; width: auto; object-fit: contain; background: #ffffff; padding: 4px 10px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); margin-bottom: 10px;">
-            <h1 style="font-size: 16px; font-weight: 700; color: #ffffff; line-height: 1.3;">Bệnh viện Đa khoa Tâm Trí Sài Gòn</h1>
-            <p style="font-size: 11px; font-weight: 600; color: var(--primary-light); text-transform: uppercase; letter-spacing: 0.8px; margin-top: 3px;">DICOM Gateway Service</p>
+        <div class="login-brand">
+            <img src="/static/logo.png" alt="Logo BV Tâm Trí Sài Gòn">
+            <h1>Bệnh viện Đa khoa Tâm Trí Sài Gòn</h1>
+            <p>DICOM Gateway</p>
         </div>
-
-        <!-- Mode Switch Tabs -->
-        <div class="login-mode-tabs">
-            <button type="button" class="mode-tab-btn active" id="tab-mode-station" onclick="switchLoginMode('station')">
-                <svg class="svg-icon sm"><use href="#icon-building"></use></svg>
-                <span>Nơi Thực Hiện</span>
-            </button>
-            <button type="button" class="mode-tab-btn" id="tab-mode-admin" onclick="switchLoginMode('admin')">
-                <svg class="svg-icon sm"><use href="#icon-shield"></use></svg>
-                <span>Quản Trị Viên</span>
-            </button>
+        <div class="o-btn-group" role="tablist">
+            <button type="button" class="o-btn active" id="tab-mode-station" onclick="switchLoginMode('station')">Nơi thực hiện</button>
+            <button type="button" class="o-btn" id="tab-mode-admin" onclick="switchLoginMode('admin')">Quản trị viên</button>
         </div>
+        <div id="alert-msg" class="o-alert danger"><svg class="o-icon"><use href="#i-alert"/></svg><div id="alert-text"></div></div>
 
-        <div id="alert-msg" class="alert-box alert-error"></div>
-
-        <!-- FORM 1: Nơi thực hiện / Trạm máy (Không cần mật khẩu) -->
         <form id="station-login-form" onsubmit="handleStationLogin(event)">
-            <div class="form-group">
-                <label for="station-select">Chọn Phòng Khám / Nơi Thực Hiện</label>
-                <div class="input-wrapper">
-                    <span class="input-icon">
-                        <svg class="svg-icon sm"><use href="#icon-building"></use></svg>
-                    </span>
-                    <select id="station-select" class="form-control" onchange="onStationChanged()" required>
-                        <option value="">-- Đang tải danh sách nơi thực hiện... --</option>
-                    </select>
-                </div>
+            <div class="field">
+                <label for="station-select">Phòng / nơi thực hiện</label>
+                <select id="station-select" class="o-input" onchange="onStationChanged()" required><option value="">Đang tải…</option></select>
             </div>
-
-            <!-- Station Preview Card -->
-            <div id="station-preview-box" class="station-preview-box" style="display: none;">
-                <div>
-                    <div class="station-preview-title" id="preview-station-name">-</div>
-                    <div class="station-preview-dept" id="preview-station-dept">-</div>
-                </div>
-                <div class="modality-badges-group" id="preview-station-modalities"></div>
+            <div class="station-preview" id="station-preview-box" style="display:none">
+                <span id="preview-station-dept" class="o-muted"></span><span id="preview-station-modalities"></span>
             </div>
-
-            <div class="form-group">
-                <label for="station-tech-name">Kỹ Thuật Viên / Bác Sĩ Trực (Không bắt buộc)</label>
-                <div class="input-wrapper">
-                    <span class="input-icon">
-                        <svg class="svg-icon sm"><use href="#icon-user"></use></svg>
-                    </span>
-                    <input type="text" id="station-tech-name" class="form-control" placeholder="Ví dụ: KTV Nguyễn Văn A">
-                </div>
+            <div class="field">
+                <label for="station-tech-name">Kỹ thuật viên / bác sĩ trực <span class="hint">(không bắt buộc)</span></label>
+                <input type="text" id="station-tech-name" class="o-input" placeholder="KTV Nguyễn Văn A" autocomplete="name">
             </div>
-
-            <div class="remember-row">
-                <label class="remember-label">
-                    <input type="checkbox" id="remember-station" checked>
-                    <span>Ghi nhớ phòng làm việc trên máy tính này</span>
-                </label>
-            </div>
-
-            <button type="submit" class="btn-submit" id="btn-station-submit">
-                <svg class="svg-icon sm"><use href="#icon-send"></use></svg>
-                <span>Vào Làm Việc Ngay</span>
-            </button>
+            <label class="o-check o-small" style="margin-bottom:14px"><input type="checkbox" id="remember-station" checked>Ghi nhớ phòng làm việc trên máy này</label>
+            <button type="submit" class="o-btn o-btn-primary submit" id="btn-station-submit">Vào làm việc</button>
         </form>
 
-        <!-- FORM 2: Quản trị viên (Bắt buộc mật khẩu) -->
-        <form id="admin-login-form" style="display: none;" onsubmit="handleAdminLogin(event)">
-            <div class="form-group">
-                <label for="admin-username">Tài khoản Quản trị</label>
-                <div class="input-wrapper">
-                    <span class="input-icon">
-                        <svg class="svg-icon sm"><use href="#icon-shield"></use></svg>
-                    </span>
-                    <input type="text" id="admin-username" class="form-control" value="trind" placeholder="Tên đăng nhập admin" required autocomplete="username">
+        <form id="admin-login-form" style="display:none" onsubmit="handleAdminLogin(event)">
+            <div class="field">
+                <label for="admin-username">Tên đăng nhập</label>
+                <input type="text" id="admin-username" class="o-input" required autocomplete="username">
+            </div>
+            <div class="field">
+                <label for="admin-password">Mật khẩu</label>
+                <div class="pwd-wrap">
+                    <input type="password" id="admin-password" class="o-input" required autocomplete="current-password">
+                    <button type="button" onclick="togglePasswordVisibility()" title="Hiện / ẩn mật khẩu"><svg class="o-icon" id="eye-icon"><use href="#i-eye"/></svg></button>
                 </div>
             </div>
-
-            <div class="form-group">
-                <label for="admin-password">Mật khẩu Quản trị</label>
-                <div class="input-wrapper">
-                    <span class="input-icon">
-                        <svg class="svg-icon sm"><use href="#icon-lock"></use></svg>
-                    </span>
-                    <input type="password" id="admin-password" class="form-control" placeholder="Nhập mật khẩu quản trị viên" required autocomplete="current-password">
-                    <button type="button" class="btn-toggle-pwd" onclick="togglePasswordVisibility()" title="Ẩn/Hiện mật khẩu">
-                        <svg class="svg-icon sm" id="eye-icon"><use href="#icon-eye"></use></svg>
-                    </button>
-                </div>
-            </div>
-
-            <div class="remember-row">
-                <label class="remember-label">
-                    <input type="checkbox" id="remember-admin" checked>
-                    <span>Ghi nhớ phiên quản trị (30 ngày)</span>
-                </label>
-            </div>
-
-            <button type="submit" class="btn-submit" id="btn-admin-submit">
-                <svg class="svg-icon sm"><use href="#icon-lock"></use></svg>
-                <span>Đăng Nhập Quản Trị</span>
-            </button>
+            <label class="o-check o-small" style="margin-bottom:14px"><input type="checkbox" id="remember-admin" checked>Ghi nhớ đăng nhập (30 ngày)</label>
+            <button type="submit" class="o-btn o-btn-primary submit" id="btn-admin-submit">Đăng nhập</button>
         </form>
-
-        <div style="margin-top: 20px; text-align: center; border-top: 1px solid var(--border-color); padding-top: 14px;">
-            <a href="/docs" target="_blank" style="color: var(--primary-light); text-decoration: none; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; opacity: 0.85; transition: opacity 0.2s;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.85'">
-                <svg class="svg-icon sm"><use href="#icon-terminal"></use></svg>
-                <span>Xem Sổ Tay Triển Khai & API SDK (Microlink Standard)</span>
-            </a>
-        </div>
     </div>
+    <div class="login-foot"><a href="/docs" target="_blank">Tài liệu triển khai &amp; API</a><span>© 2026 TTSG Medical IT</span></div>
+</div>
+<script>
+    let availableStations = [];
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const store = {
+        get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+        set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* trình duyệt chặn lưu trữ */ } },
+        del(k) { try { localStorage.removeItem(k); } catch (e) { /* bỏ qua */ } },
+    };
 
+    function showAlert(msg) { $('alert-text').textContent = msg; $('alert-msg').style.display = 'flex'; }
+    function hideAlert() { $('alert-msg').style.display = 'none'; }
 
-    <script>
-        let availableStations = [];
+    function switchLoginMode(mode) {
+        const station = mode === 'station';
+        $('tab-mode-station').classList.toggle('active', station);
+        $('tab-mode-admin').classList.toggle('active', !station);
+        $('station-login-form').style.display = station ? 'block' : 'none';
+        $('admin-login-form').style.display = station ? 'none' : 'block';
+        hideAlert();
+        store.set('ttsg_login_mode', mode);
+        if (!station) ($('admin-username').value ? $('admin-password') : $('admin-username')).focus();
+    }
 
-        function renderWhiteLabelingLogo() {
-            const container = document.getElementById('app-login-header');
-            if (container && window.config && window.config.whiteLabeling && typeof window.config.whiteLabeling.createLogoComponentFn === 'function') {
-                container.innerHTML = window.config.whiteLabeling.createLogoComponentFn();
-            }
+    function togglePasswordVisibility() {
+        const pwd = $('admin-password');
+        const show = pwd.type === 'password';
+        pwd.type = show ? 'text' : 'password';
+        $('eye-icon').innerHTML = `<use href="#i-${show ? 'eye-off' : 'eye'}"/>`;
+    }
+
+    async function loadStationsList() {
+        const sel = $('station-select');
+        try {
+            const data = await (await fetch('/api/stations')).json();
+            availableStations = data.stations || [];
+            sel.innerHTML = '<option value="">— Chọn phòng / nơi thực hiện —</option>' +
+                availableStations.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} [${esc((s.allowed_modalities || []).join(', '))}]</option>`).join('');
+            const saved = store.get('ttsg_saved_station_id');
+            const tech = store.get('ttsg_saved_tech_name');
+            if (tech) $('station-tech-name').value = tech;
+            if (saved && availableStations.some((s) => s.id === saved)) sel.value = saved;
+            else if (availableStations.length) sel.value = availableStations[0].id;
+            onStationChanged();
+        } catch (err) {
+            sel.innerHTML = '<option value="">Không tải được danh sách nơi thực hiện</option>';
         }
+    }
 
-        function switchLoginMode(mode) {
-            const isStation = (mode === 'station');
-            document.getElementById('tab-mode-station').classList.toggle('active', isStation);
-            document.getElementById('tab-mode-admin').classList.toggle('active', !isStation);
-            document.getElementById('station-login-form').style.display = isStation ? 'block' : 'none';
-            document.getElementById('admin-login-form').style.display = !isStation ? 'block' : 'none';
-            document.getElementById('alert-msg').style.display = 'none';
+    function onStationChanged() {
+        const st = availableStations.find((s) => s.id === $('station-select').value);
+        $('station-preview-box').style.display = st ? 'flex' : 'none';
+        if (!st) return;
+        $('preview-station-dept').textContent = st.department || '';
+        $('preview-station-modalities').innerHTML = (st.allowed_modalities || []).map((m) => `<span class="o-tag">${esc(m)}</span>`).join('');
+    }
 
-            if (!isStation) {
-                document.getElementById('admin-password').focus();
-            }
+    async function submit(btn, label, url, body, onOk) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="o-spinner" style="border-top-color:#fff"></span>';
+        hideAlert();
+        try {
+            const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const data = await res.json();
+            if (data.success) { if (onOk) onOk(); window.location.href = '/'; return; }
+            showAlert(data.message || 'Đăng nhập không thành công');
+        } catch (err) {
+            showAlert('Lỗi kết nối máy chủ: ' + err.message);
         }
+        btn.disabled = false;
+        btn.textContent = label;
+    }
 
-        function togglePasswordVisibility() {
-            const pwd = document.getElementById('admin-password');
-            const eye = document.getElementById('eye-icon');
-            if (pwd.type === 'password') {
-                pwd.type = 'text';
-                if (eye) eye.innerHTML = '<use href="#icon-eye-off"></use>';
-            } else {
-                pwd.type = 'password';
-                if (eye) eye.innerHTML = '<use href="#icon-eye"></use>';
-            }
-        }
+    function handleStationLogin(e) {
+        e.preventDefault();
+        const stationId = $('station-select').value;
+        const tech = $('station-tech-name').value.trim();
+        const remember = $('remember-station').checked;
+        if (!stationId) { showAlert('Vui lòng chọn nơi thực hiện'); return; }
+        submit($('btn-station-submit'), 'Vào làm việc', '/api/auth/station-login',
+            { station_id: stationId, technician_name: tech, remember },
+            () => {
+                if (remember) { store.set('ttsg_saved_station_id', stationId); if (tech) store.set('ttsg_saved_tech_name', tech); }
+                else { store.del('ttsg_saved_station_id'); store.del('ttsg_saved_tech_name'); }
+            });
+    }
 
-        async function loadStationsList() {
-            const selectEl = document.getElementById('station-select');
-            try {
-                const res = await fetch('/api/stations');
-                const data = await res.json();
-                availableStations = data.stations || [];
+    function handleAdminLogin(e) {
+        e.preventDefault();
+        const username = $('admin-username').value.trim();
+        const password = $('admin-password').value;
+        if (!username || !password) { showAlert('Nhập đầy đủ tên đăng nhập và mật khẩu'); return; }
+        submit($('btn-admin-submit'), 'Đăng nhập', '/api/auth/login',
+            { username, password, remember: $('remember-admin').checked },
+            () => store.set('ttsg_saved_admin', username));
+    }
 
-                selectEl.innerHTML = '<option value="">-- Chọn phòng / nơi thực hiện --</option>';
-                availableStations.forEach(st => {
-                    const opt = document.createElement('option');
-                    opt.value = st.id;
-                    const mods = (st.allowed_modalities || []).join(', ');
-                    opt.innerText = `${st.name} [${mods}]`;
-                    selectEl.appendChild(opt);
-                });
-
-                // Kiểm tra nếu có lưu trạm trước đó
-                const savedStationId = localStorage.getItem('ttsg_saved_station_id');
-                const savedTechName = localStorage.getItem('ttsg_saved_tech_name');
-
-                if (savedTechName) {
-                    document.getElementById('station-tech-name').value = savedTechName;
-                }
-
-                if (savedStationId && availableStations.some(s => s.id === savedStationId)) {
-                    selectEl.value = savedStationId;
-                    onStationChanged();
-                } else if (availableStations.length > 0) {
-                    selectEl.value = availableStations[0].id;
-                    onStationChanged();
-                }
-            } catch (err) {
-                console.error('Lỗi tải danh sách trạm:', err);
-                selectEl.innerHTML = '<option value="">Không tải được danh sách nơi thực hiện</option>';
-            }
-        }
-
-        function onStationChanged() {
-            const selId = document.getElementById('station-select').value;
-            const previewBox = document.getElementById('station-preview-box');
-            const target = availableStations.find(s => s.id === selId);
-
-            if (target) {
-                previewBox.style.display = 'flex';
-                document.getElementById('preview-station-name').innerHTML = `
-                    <svg class="svg-icon xs" style="color: var(--primary-light);"><use href="#icon-building"></use></svg>
-                    <span>${target.name}</span>
-                `;
-                document.getElementById('preview-station-dept').innerText = target.department || 'Khoa Thăm dò chức năng';
-
-                const modGroup = document.getElementById('preview-station-modalities');
-                modGroup.innerHTML = '';
-                (target.allowed_modalities || []).forEach(m => {
-                    const b = document.createElement('span');
-                    b.className = 'mod-badge';
-                    b.innerText = m;
-                    modGroup.appendChild(b);
-                });
-            } else {
-                previewBox.style.display = 'none';
-            }
-        }
-
-        async function handleStationLogin(e) {
-            e.preventDefault();
-            const stationId = document.getElementById('station-select').value;
-            const techName = document.getElementById('station-tech-name').value.trim();
-            const remember = document.getElementById('remember-station').checked;
-            const alertBox = document.getElementById('alert-msg');
-            const submitBtn = document.getElementById('btn-station-submit');
-
-            if (!stationId) {
-                alertBox.innerText = 'Vui lòng chọn nơi thực hiện!';
-                alertBox.style.display = 'block';
-                return;
-            }
-
-            submitBtn.disabled = true;
-            submitBtn.innerHTML = `
-                <svg class="svg-icon sm"><use href="#icon-refresh"></use></svg>
-                <span>Đang khởi tạo phiên làm việc...</span>
-            `;
-            alertBox.style.display = 'none';
-
-            try {
-                const res = await fetch('/api/auth/station-login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        station_id: stationId,
-                        technician_name: techName,
-                        remember: remember
-                    })
-                });
-
-                const data = await res.json();
-                if (data.success) {
-                    if (remember) {
-                        localStorage.setItem('ttsg_saved_station_id', stationId);
-                        if (techName) localStorage.setItem('ttsg_saved_tech_name', techName);
-                    } else {
-                        localStorage.removeItem('ttsg_saved_station_id');
-                        localStorage.removeItem('ttsg_saved_tech_name');
-                    }
-                    window.location.href = '/';
-                } else {
-                    alertBox.innerText = data.message || 'Không thể đăng nhập vào trạm này.';
-                    alertBox.style.display = 'block';
-                    submitBtn.disabled = false;
-                    submitBtn.innerHTML = `
-                        <svg class="svg-icon sm"><use href="#icon-send"></use></svg>
-                        <span>Vào Làm Việc Ngay</span>
-                    `;
-                }
-            } catch (err) {
-                alertBox.innerText = 'Lỗi kết nối máy chủ: ' + err.message;
-                alertBox.style.display = 'block';
-                submitBtn.disabled = false;
-                submitBtn.innerHTML = `
-                    <svg class="svg-icon sm"><use href="#icon-send"></use></svg>
-                    <span>Vào Làm Việc Ngay</span>
-                `;
-            }
-        }
-
-        async function handleAdminLogin(e) {
-            e.preventDefault();
-            const uname = document.getElementById('admin-username').value.trim();
-            const pwd = document.getElementById('admin-password').value;
-            const remember = document.getElementById('remember-admin').checked;
-            const alertBox = document.getElementById('alert-msg');
-            const submitBtn = document.getElementById('btn-admin-submit');
-
-            if (!uname || !pwd) {
-                alertBox.innerText = 'Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu!';
-                alertBox.style.display = 'block';
-                return;
-            }
-
-            submitBtn.disabled = true;
-            submitBtn.innerHTML = `
-                <svg class="svg-icon sm"><use href="#icon-refresh"></use></svg>
-                <span>Đang xác thực Quản trị...</span>
-            `;
-            alertBox.style.display = 'none';
-
-            try {
-                const res = await fetch('/api/auth/login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        username: uname,
-                        password: pwd,
-                        remember: remember
-                    })
-                });
-
-                const data = await res.json();
-                if (data.success) {
-                    window.location.href = '/';
-                } else {
-                    alertBox.innerText = data.message || 'Tên đăng nhập hoặc mật khẩu không chính xác!';
-                    alertBox.style.display = 'block';
-                    submitBtn.disabled = false;
-                    submitBtn.innerHTML = `
-                        <svg class="svg-icon sm"><use href="#icon-lock"></use></svg>
-                        <span>Đăng Nhập Quản Trị</span>
-                    `;
-                }
-            } catch (err) {
-                alertBox.innerText = 'Lỗi kết nối máy chủ: ' + err.message;
-                alertBox.style.display = 'block';
-                submitBtn.disabled = false;
-                submitBtn.innerHTML = `
-                    <svg class="svg-icon sm"><use href="#icon-lock"></use></svg>
-                    <span>Đăng Nhập Quản Trị</span>
-                `;
-            }
-        }
-
-        // Khởi động
-        window.addEventListener('DOMContentLoaded', () => {
-            renderWhiteLabelingLogo();
-            loadStationsList();
-        });
-    </script>
+    window.addEventListener('DOMContentLoaded', () => {
+        $('admin-username').value = store.get('ttsg_saved_admin') || '';
+        loadStationsList();
+        if (store.get('ttsg_login_mode') === 'admin') switchLoginMode('admin');
+    });
+</script>
 </body>
-
 </html>

@@ -64,6 +64,60 @@ web_ui:
   host: 0.0.0.0
   port: 5000
 
+# -----------------------------------------------------------------------------
+# TÍCH HỢP HIS (FPT eHospital) - CHỈ ĐỌC danh sách chỉ định cận lâm sàng.
+# Gateway KHÔNG ghi gì về HIS. Dùng tài khoản SQL chỉ có quyền db_datareader.
+# password: nhập dạng rõ -> service tự mã hoá thành "enc:..." (khoá tại data/.config_key)
+# -----------------------------------------------------------------------------
+his:
+  enabled: false
+  server: 192.168.0.9
+  port: 1433
+  database: eHospital_DKTamTriSG
+  user: report_reader
+  password: ''
+  login_timeout_sec: 10
+  query_timeout_sec: 60
+  max_range_days: 31
+  max_rows: 3000
+  # Để trống -> lấy theo cấu hình HIS Sys_AppSettings.NhomDichVuCDHA_PACS
+  service_groups: []
+  # Modality theo mã nhóm dịch vụ — cấu hình trên Web: tab Kết nối > Bảng Modality.
+  # Nhóm không khai báo -> dùng mặc định giống HIS (nhóm HIS không gán -> để trống).
+  # Lưu ý: KTV/trạm máy chỉ thấy ca có modality nằm trong allowed_modalities của mình.
+  modality_map: {}
+
+# -----------------------------------------------------------------------------
+# ĐẨY CHỈ ĐỊNH (HL7 ORM^O01) LÊN FTP CỦA PACS - độc lập với HIS
+# message_id_start: dải mã MSH-10 riêng của Gateway (HIS đang dùng ~300.000,
+#                   tăng tối đa ~56.000/tháng) -> không bao giờ trùng mã HIS.
+# -----------------------------------------------------------------------------
+pacs_hl7:
+  enabled: false
+  ftp_host: 192.168.0.35
+  ftp_port: 21
+  ftp_user: ''
+  ftp_password: ''
+  ftp_folder: /hl7
+  ftp_passive: true
+  ftp_timeout_sec: 20
+  sending_facility: HISBVTT
+  receiving_facility: PACSBVTT
+  message_id_start: 900000101   # 900000001 đã dùng khi nghiệm thu 15/11/2026 (ca test 3238811)
+  # true: ghi <file>.tmp rồi đổi tên thành .hl7 (PACS không đọc file đang ghi dở).
+  # Mặc định false = upload thẳng như DataCollector của HIS (chưa xác minh PACS bỏ qua file .tmp).
+  ftp_atomic_rename: false
+  # Lỗi FTP -> tự gửi lại theo retry.backoff_schedule_sec, tối đa max_attempts lần
+  max_attempts: 5
+  retry_interval_sec: 60
+  # Đối chiếu phản hồi PACS: file xuất hiện ở ack_good_folder/YYYY/MM/DD/HH -> PACS_OK,
+  # ở ack_error_folder -> PACS_ERROR (kèm câu lỗi). Chỉ đọc, không xoá/sửa file của PACS.
+  ack_enabled: true
+  ack_interval_sec: 60
+  ack_window_hours: 6
+  ack_good_folder: /hl7good
+  ack_error_folder: /hl7error
+
 auth:
   enabled: true
   session_lifetime_days: 30

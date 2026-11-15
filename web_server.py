@@ -42,7 +42,26 @@ from utils import (
     get_or_create_secret_key,
 )
 import sys
+from his_client import (
+    COMMON_MODALITIES,
+    DEFAULT_MODALITY_MAP,
+    SUGGESTED_MODALITY_MAP,
+    HisClient,
+    HisError,
+    HisInputError,
+)
 from license_manager import LicenseManager
+from pacs_hl7_service import Hl7PushError, Hl7PushService
+from hl7_push_store import STATUSES as HL7_PUSH_STATUSES, Hl7PushStore
+from secret_store import (
+    MASK,
+    SecretError,
+    data_dir_for,
+    decrypt_secret,
+    masked_config,
+    protect_config_secrets,
+    restore_masked_secrets,
+)
 from worklist_client import WorklistClient
 
 if getattr(sys, 'frozen', False):
@@ -65,6 +84,7 @@ logger_ref = None
 start_time = None
 registry_ref = None
 license_manager_ref = None
+push_service_ref = None
 
 
 class AuthRateLimiter:
@@ -127,8 +147,10 @@ def _data_dir():
     return os.path.join(base, 'data')
 
 
-def init_web_app(config, cfg_path, retry_worker=None, logger=None, app_start_time=None, registry=None, license_mgr=None):
-    global app_config, config_path, retry_worker_ref, logger_ref, start_time, registry_ref, license_manager_ref
+def init_web_app(config, cfg_path, retry_worker=None, logger=None, app_start_time=None, registry=None, license_mgr=None,
+                 push_service=None):
+    global app_config, config_path, retry_worker_ref, logger_ref, start_time, registry_ref, license_manager_ref, push_service_ref
+    push_service_ref = push_service
     app_config = config
     config_path = cfg_path
     retry_worker_ref = retry_worker
@@ -876,7 +898,8 @@ def api_modalities_summary():
 @app.route('/api/config', methods=['GET'])
 @admin_required
 def api_get_config():
-    return jsonify(app_config)
+    # Không bao giờ trả mật khẩu HIS/FTP (kể cả dạng đã mã hoá) về trình duyệt
+    return jsonify(masked_config(app_config))
 
 
 @app.route('/api/config', methods=['POST'])
@@ -888,6 +911,8 @@ def api_update_config():
         return jsonify({'success': False, 'message': 'Dữ liệu không hợp lệ'}), 400
 
     try:
+        restore_masked_secrets(new_data, app_config)
+        protect_config_secrets(new_data, data_dir_for(config_path) if config_path else _data_dir())
         changed = config_changes_require_restart(app_config, new_data)
         save_config(new_data, config_path)
         app_config = new_data
@@ -1006,6 +1031,396 @@ def api_worklist():
         if logger_ref:
             logger_ref.error(f"Lỗi truy vấn Worklist API: {exc}")
         return jsonify({'success': False, 'message': f"Lỗi truy vấn RIS: {exc}", 'items': [], 'counts': {'pending': 0, 'completed': 0, 'total': 0}})
+
+
+# ============================================================================
+# TÍCH HỢP HIS (CHỈ ĐỌC) - danh sách chỉ định cận lâm sàng để đẩy sang PACS
+# ============================================================================
+HIS_STATUS_FILTERS = ('ALL', 'HIS_NOT_SENT', 'HIS_SENT', 'HAS_RESULT', 'NO_DICOM', 'HAS_DICOM',
+                      'GW_NOT_SENT', 'GW_SENT', 'GW_ERROR', 'NOT_SENT_ANY')
+GW_ERROR_STATUSES = ('QUEUED', 'FAILED', 'PACS_ERROR')
+
+
+def _his_secret_dir():
+    return data_dir_for(config_path) if config_path else _data_dir()
+
+
+def _build_his_client(his_cfg=None):
+    cfg = dict(his_cfg if his_cfg is not None else (app_config or {}).get('his') or {})
+    password = decrypt_secret(cfg.get('password'), _his_secret_dir())
+    return HisClient(cfg, password, logger_ref)
+
+
+def _his_enabled():
+    return bool(((app_config or {}).get('his') or {}).get('enabled'))
+
+
+def _user_modality_scope():
+    """None = xem tất cả; ngược lại là tập modality được phép (KTV / trạm máy)."""
+    user = get_current_user()
+    if not user or user.get('role') == 'ADMIN':
+        return None
+    allowed = [str(m).upper() for m in (user.get('allowed_modalities') or [])]
+    return None if '*' in allowed else set(allowed)
+
+
+def _his_disabled_response():
+    return jsonify({'success': False, 'code': 'HIS_DISABLED',
+                    'message': 'Tích hợp HIS đang tắt (his.enabled trong config.yaml)'})
+
+
+@app.route('/api/his/catalogs', methods=['GET'])
+@login_required
+def api_his_catalogs():
+    if not _his_enabled():
+        return _his_disabled_response()
+    try:
+        catalogs = _build_his_client().get_catalogs()
+    except (HisError, SecretError) as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 502
+    scope = _user_modality_scope()
+    if scope is not None:
+        catalogs['service_groups'] = [g for g in catalogs['service_groups'] if g['modality'] in scope]
+    return jsonify({'success': True, **catalogs})
+
+
+@app.route('/api/his/orders', methods=['GET'])
+@login_required
+def api_his_orders():
+    if not _his_enabled():
+        return _his_disabled_response()
+
+    args = request.args
+    date_from = args.get('date_from', '').strip()
+    date_to = args.get('date_to', '').strip() or date_from
+    if not date_from:
+        return jsonify({'success': False, 'message': 'Thiếu "Từ ngày"'}), 400
+    department_id = args.get('department_id', '').strip() or None
+    if department_id is not None and not department_id.isdigit():
+        return jsonify({'success': False, 'message': 'Khoa không hợp lệ'}), 400
+    groups = [g.strip() for g in args.get('groups', '').split(',') if g.strip()] or None
+    status = args.get('status', 'ALL').strip().upper()
+    if status not in HIS_STATUS_FILTERS:
+        status = 'ALL'
+
+    try:
+        client = _build_his_client()
+        items = client.list_orders(date_from, date_to, department_id=department_id,
+                                   group_codes=groups, keyword=args.get('keyword', ''))
+    except HisInputError as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 400
+    except (HisError, SecretError) as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 502
+    truncated = len(items) >= client.max_rows
+
+    scope = _user_modality_scope()
+    if scope is not None:
+        items = [it for it in items if it['modality'] in scope]
+
+    # Đối soát với lịch sử đẩy ảnh DICOM của Gateway (Accession = CLSYeuCau_Id)
+    dicom_map = {}
+    if registry_ref and items:
+        dicom_map = registry_ref.get_completed_accessions(accessions=[it['accession_number'] for it in items])
+    for it in items:
+        info = dicom_map.get(it['accession_number'])
+        it['dicom_done'] = info is not None
+        it['dicom_at'] = info.get('created_at') if info else None
+
+    # Trạng thái đẩy HL7 của chính Gateway (độc lập với HIS)
+    gw_map = {}
+    service = _push_service()
+    if service and items:
+        gw_map = service.store.summary_for_orders([it['clsyeucau_id'] for it in items])
+    for it in items:
+        gw = gw_map.get(it['clsyeucau_id']) or {}
+        it['gw_status'] = gw.get('status', '')
+        it['gw_count'] = gw.get('count', 0)
+        it['gw_delivered'] = bool(gw.get('delivered'))
+        it['gw_sent_at'] = gw.get('sent_at')
+        it['gw_sent_by'] = gw.get('sent_by')
+        it['gw_error'] = gw.get('error', '') if gw.get('status') in GW_ERROR_STATUSES else ''
+        it['gw_last_id'] = gw.get('last_id')
+
+    counts = {
+        'total': len(items),
+        'his_not_sent': sum(not it['his_sent'] for it in items),
+        'his_sent': sum(it['his_sent'] for it in items),
+        'has_result': sum(it['his_has_result'] for it in items),
+        'has_dicom': sum(it['dicom_done'] for it in items),
+        'gw_sent': sum(it['gw_delivered'] for it in items),
+        'gw_error': sum(it['gw_status'] in GW_ERROR_STATUSES for it in items),
+        'not_sent_any': sum(not it['gw_delivered'] and not it['his_sent'] for it in items),
+    }
+    predicate = {
+        'HIS_NOT_SENT': lambda it: not it['his_sent'],
+        'HIS_SENT': lambda it: it['his_sent'],
+        'HAS_RESULT': lambda it: it['his_has_result'],
+        'NO_DICOM': lambda it: not it['dicom_done'],
+        'HAS_DICOM': lambda it: it['dicom_done'],
+        'GW_NOT_SENT': lambda it: not it['gw_delivered'],
+        'GW_SENT': lambda it: it['gw_delivered'],
+        'GW_ERROR': lambda it: it['gw_status'] in GW_ERROR_STATUSES,
+        'NOT_SENT_ANY': lambda it: not it['gw_delivered'] and not it['his_sent'],
+    }.get(status)
+    if predicate:
+        items = [it for it in items if predicate(it)]
+
+    message = ''
+    if truncated:
+        message = f"Kết quả vượt {client.max_rows} dòng — chỉ hiển thị {client.max_rows} chỉ định mới nhất, hãy thu hẹp bộ lọc"
+    return jsonify({'success': True, 'items': items, 'counts': counts, 'status_filter': status,
+                    'truncated': truncated, 'message': message,
+                    'push_enabled': bool(((app_config or {}).get('pacs_hl7') or {}).get('enabled'))})
+
+
+@app.route('/api/his/test', methods=['POST'])
+@admin_required
+def api_his_test():
+    his_cfg = dict((app_config or {}).get('his') or {})
+    if request.is_json and isinstance(request.json, dict):
+        incoming = dict(request.json)
+        # Trình duyệt chỉ có MASK -> dùng mật khẩu đang lưu
+        if incoming.get('password') in (None, '', MASK):
+            incoming.pop('password', None)
+        his_cfg.update(incoming)
+    try:
+        ok, message = _build_his_client(his_cfg).test_connection()
+    except SecretError as exc:
+        ok, message = False, str(exc)
+    return jsonify({'success': ok, 'message': message})
+
+
+@app.route('/api/his/modality-map', methods=['GET'])
+@admin_required
+def api_his_modality_map():
+    """Dữ liệu cho màn hình cấu hình "Bảng Modality theo nhóm dịch vụ HIS"."""
+    his_cfg = (app_config or {}).get('his') or {}
+    configured = {str(k): str(v or '') for k, v in (his_cfg.get('modality_map') or {}).items()}
+
+    names, his_error = {}, ''
+    if his_cfg.get('enabled'):
+        try:
+            client = _build_his_client()
+            codes = client.get_service_group_codes()
+            names = {g['code']: g['name'] for g in client.get_catalogs()['service_groups']}
+            names.update({c: names.get(c, '') for c in codes})
+        except (HisError, SecretError) as exc:
+            his_error = str(exc)
+    else:
+        his_error = 'Tích hợp HIS đang tắt — chỉ hiển thị các nhóm đã biết'
+    if not names:
+        names = {c: '' for c in {**DEFAULT_MODALITY_MAP, **SUGGESTED_MODALITY_MAP, **configured}}
+
+    rows = []
+    for code in sorted(names):
+        his_default = DEFAULT_MODALITY_MAP.get(code, '')
+        rows.append({
+            'code': code,
+            'name': names[code],
+            'his_default': his_default,
+            'suggested': SUGGESTED_MODALITY_MAP.get(code, ''),
+            'configured': configured.get(code),
+            'effective': configured.get(code, his_default),
+        })
+    return jsonify({'success': True, 'rows': rows, 'common_modalities': COMMON_MODALITIES, 'his_error': his_error})
+
+
+@app.route('/api/pacs-hl7/test', methods=['POST'])
+@admin_required
+def api_pacs_hl7_test():
+    """Kiểm tra FTP PACS: đăng nhập + mở thư mục nhận HL7. KHÔNG upload file nào
+    (mỗi file HL7 đặt vào thư mục này sẽ tạo chỉ định thật trên PACS)."""
+    import ftplib
+
+    cfg = dict((app_config or {}).get('pacs_hl7') or {})
+    if request.is_json and isinstance(request.json, dict):
+        incoming = dict(request.json)
+        if incoming.get('ftp_password') in (None, '', MASK):
+            incoming.pop('ftp_password', None)
+        cfg.update(incoming)
+    host, folder = str(cfg.get('ftp_host') or '').strip(), str(cfg.get('ftp_folder') or '/hl7').strip()
+    if not host:
+        return jsonify({'success': False, 'message': 'Chưa nhập địa chỉ FTP'})
+    try:
+        password = decrypt_secret(cfg.get('ftp_password'), _his_secret_dir())
+        ftp = ftplib.FTP(timeout=int(cfg.get('ftp_timeout_sec', 20)))
+        ftp.encoding = 'utf-8'
+        try:
+            ftp.connect(host, int(cfg.get('ftp_port', 21)))
+            ftp.login(str(cfg.get('ftp_user') or ''), password)
+            ftp.set_pasv(bool(cfg.get('ftp_passive', True)))
+            ftp.cwd(folder)
+            waiting = len(ftp.nlst())
+        finally:
+            try:
+                ftp.quit()
+            except Exception:
+                ftp.close()
+    except SecretError as exc:
+        return jsonify({'success': False, 'message': str(exc)})
+    except Exception as exc:
+        return jsonify({'success': False, 'message': f"Kết nối FTP PACS THẤT BẠI ({host}): {exc}"})
+    return jsonify({'success': True, 'message': f"Kết nối FTP PACS THÀNH CÔNG: {host} — thư mục {folder} "
+                                                f"đang có {waiting} file chờ PACS xử lý"})
+
+
+# ============================================================================
+# ĐẨY CHỈ ĐỊNH HL7 LÊN FTP PACS (Giai đoạn 2-3)
+# ============================================================================
+def _ftp_password():
+    return decrypt_secret(((app_config or {}).get('pacs_hl7') or {}).get('ftp_password'), _his_secret_dir())
+
+
+def _push_service():
+    """Dịch vụ đẩy HL7 (main.py tạo sẵn; khi chạy test/độc lập thì tạo theo registry_db)."""
+    global push_service_ref
+    if push_service_ref is None and app_config:
+        db_path = ((app_config.get('paths') or {}).get('registry_db')) or os.path.join(_data_dir(), 'registry.sqlite3')
+        push_service_ref = Hl7PushService(
+            Hl7PushStore(db_path), lambda: app_config, lambda: _ftp_password(), lambda: _build_his_client(),
+            os.path.join(_data_dir(), 'hl7_sent'), logger_ref,
+        )
+    return push_service_ref
+
+
+def _actor_label():
+    user = get_current_user() or {}
+    name = user.get('full_name') or user.get('username') or 'không rõ'
+    return f"{user.get('username', '')} ({name})" if user.get('username') and user.get('username') != name else name
+
+
+def _push_error_response(exc: Exception):
+    if isinstance(exc, Hl7PushError):
+        code = {'FORBIDDEN': 403, 'NOT_FOUND': 404, 'DISABLED': 409, 'PENDING': 409, 'INVALID': 409}.get(exc.code, 400)
+        return jsonify({'success': False, 'code': exc.code, 'message': str(exc)}), code
+    if isinstance(exc, (HisError, SecretError)):
+        return jsonify({'success': False, 'message': str(exc)}), 502
+    return jsonify({'success': False, 'message': f'Lỗi không xác định: {exc}'}), 500
+
+
+def _parse_order_ids(values, limit=200):
+    ids = []
+    for v in values or []:
+        sv = str(v).strip()
+        if not sv.isdigit():
+            raise Hl7PushError(f'Mã chỉ định không hợp lệ: {sv!r}', 'INVALID_INPUT')
+        if int(sv) not in ids:
+            ids.append(int(sv))
+    if not ids:
+        raise Hl7PushError('Chưa chọn chỉ định nào', 'INVALID_INPUT')
+    if len(ids) > limit:
+        raise Hl7PushError(f'Tối đa {limit} chỉ định mỗi lần', 'INVALID_INPUT')
+    return ids
+
+
+@app.route('/api/his/push', methods=['POST'])
+@login_required
+def api_his_push():
+    if not _his_enabled():
+        return _his_disabled_response()
+    body = request.json if request.is_json and isinstance(request.json, dict) else {}
+    control = str(body.get('order_control') or 'AUTO').upper()
+    if control not in ('AUTO', 'NW', 'XO'):
+        return jsonify({'success': False, 'message': 'order_control phải là AUTO, NW hoặc XO'}), 400
+    try:
+        ids = _parse_order_ids(body.get('ids'))
+        results = _push_service().push_many(ids, _actor_label(), control, _user_modality_scope())
+    except Exception as exc:
+        return _push_error_response(exc)
+    ok = sum(1 for r in results if r.get('success'))
+    queued = sum(1 for r in results if r.get('status') == 'QUEUED')
+    message = f'Đã gửi {ok}/{len(results)} chỉ định lên PACS'
+    if queued:
+        message += f' — {queued} chỉ định lỗi FTP đang chờ tự gửi lại'
+    return jsonify({'success': ok == len(results), 'partial': 0 < ok < len(results), 'message': message,
+                    'results': results})
+
+
+@app.route('/api/his/hl7-preview', methods=['GET'])
+@login_required
+def api_his_hl7_preview():
+    if not _his_enabled():
+        return _his_disabled_response()
+    cid = request.args.get('id', '').strip()
+    if not cid.isdigit():
+        return jsonify({'success': False, 'message': 'Thiếu hoặc sai mã chỉ định'}), 400
+    try:
+        data = _push_service().preview(int(cid), request.args.get('order_control', 'AUTO'), _user_modality_scope())
+    except Exception as exc:
+        return _push_error_response(exc)
+    return jsonify({'success': True, **data})
+
+
+@app.route('/api/his/push-log', methods=['GET'])
+@login_required
+def api_his_push_log():
+    args = request.args
+    status = args.get('status', 'ALL').strip().upper()
+    if status != 'ALL' and status not in HL7_PUSH_STATUSES:
+        status = 'ALL'
+    cid = args.get('clsyeucau_id', '').strip()
+    if cid and not cid.isdigit():
+        return jsonify({'success': False, 'message': 'Mã chỉ định không hợp lệ'}), 400
+    service = _push_service()
+    rows = service.store.list(
+        clsyeucau_id=cid or None, status=status,
+        date_from=args.get('date_from', '').strip()[:10] or None, date_to=args.get('date_to', '').strip()[:10] or None,
+        keyword=args.get('keyword', '').strip() or None, modalities=_user_modality_scope(),
+        limit=min(int(args.get('limit', 500) or 500), 2000),
+    )
+    for r in rows:
+        r.pop('archive_path', None)
+    counts_date = args.get('counts_date', '').strip()[:10] or None
+    return jsonify({'success': True, 'items': rows, 'counts': service.store.counts(counts_date),
+                    'push_enabled': service.enabled()})
+
+
+def _scoped_push_row(push_id):
+    row = _push_service().store.get(push_id)
+    scope = _user_modality_scope()
+    if not row or (scope is not None and (row.get('modality') or '') not in scope):
+        raise Hl7PushError('Không tìm thấy lần đẩy', 'NOT_FOUND')
+    return row
+
+
+@app.route('/api/his/push-log/<int:push_id>/file', methods=['GET'])
+@login_required
+def api_his_push_file(push_id):
+    try:
+        row = _scoped_push_row(push_id)
+        with open(row['archive_path'], 'rb') as f:
+            raw = f.read()
+    except OSError:
+        return jsonify({'success': False, 'message': 'File HL7 lưu trữ không còn trên máy chủ'}), 404
+    except Exception as exc:
+        return _push_error_response(exc)
+    from hl7_builder import parse_segments
+    row.pop('archive_path', None)
+    return jsonify({'success': True, 'item': row, 'segments': parse_segments(raw)})
+
+
+@app.route('/api/his/push-log/<int:push_id>/resend', methods=['POST'])
+@login_required
+def api_his_push_resend(push_id):
+    try:
+        row = _push_service().resend(push_id, _actor_label(), _user_modality_scope())
+    except Exception as exc:
+        return _push_error_response(exc)
+    row.pop('archive_path', None)
+    ok = row['status'] == 'SENT'
+    return jsonify({'success': ok, 'item': row,
+                    'message': 'Đã gửi lại lên PACS' if ok else f"Gửi lại chưa được: {row.get('last_error')}"})
+
+
+@app.route('/api/his/push-log/<int:push_id>/cancel', methods=['POST'])
+@login_required
+def api_his_push_cancel(push_id):
+    try:
+        row = _push_service().cancel(push_id, _actor_label(), _user_modality_scope())
+    except Exception as exc:
+        return _push_error_response(exc)
+    row.pop('archive_path', None)
+    return jsonify({'success': True, 'item': row, 'message': 'Đã huỷ lần đẩy đang chờ'})
 
 
 @app.route('/api/studies', methods=['GET'])
@@ -1257,8 +1672,9 @@ def api_retry_now():
     return jsonify({'success': False, 'message': 'Tiến trình Retry Worker chưa sẵn sàng'}), 400
 
 
-def run_web_server(config, cfg_path, retry_worker=None, logger=None, app_start_time=None, registry=None, license_mgr=None):
-    init_web_app(config, cfg_path, retry_worker, logger, app_start_time, registry, license_mgr)
+def run_web_server(config, cfg_path, retry_worker=None, logger=None, app_start_time=None, registry=None, license_mgr=None,
+                   push_service=None):
+    init_web_app(config, cfg_path, retry_worker, logger, app_start_time, registry, license_mgr, push_service)
     web_cfg = config.get('web_ui', {})
     host = web_cfg.get('host', '0.0.0.0')
     port = int(web_cfg.get('port', 5000))
@@ -1275,7 +1691,8 @@ def run_web_server(config, cfg_path, retry_worker=None, logger=None, app_start_t
         app.run(host=host, port=port, debug=False, use_reloader=False)
 
 
-def start_web_server_thread(config, cfg_path, retry_worker=None, logger=None, app_start_time=None, registry=None, license_mgr=None):
+def start_web_server_thread(config, cfg_path, retry_worker=None, logger=None, app_start_time=None, registry=None, license_mgr=None,
+                            push_service=None):
     if not config.get('web_ui', {}).get('enabled', True):
         if logger:
             logger.info("Web UI đang bị tắt trong config.yaml (web_ui.enabled: false)")
@@ -1283,7 +1700,7 @@ def start_web_server_thread(config, cfg_path, retry_worker=None, logger=None, ap
 
     t = threading.Thread(
         target=run_web_server,
-        args=(config, cfg_path, retry_worker, logger, app_start_time, registry, license_mgr),
+        args=(config, cfg_path, retry_worker, logger, app_start_time, registry, license_mgr, push_service),
         daemon=True
     )
     t.start()

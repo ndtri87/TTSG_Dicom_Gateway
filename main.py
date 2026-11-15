@@ -22,6 +22,9 @@ from watchdog.observers import Observer
 from dicom_builder import DicomBuildError, build_dicom_from_file
 from dicom_sender import DicomSender
 from retry_worker import RetryWorker
+from hl7_push_store import Hl7PushStore
+from pacs_hl7_service import Hl7PushService, Hl7PushWorker
+from secret_store import data_dir_for, decrypt_secret, protect_config_secrets
 from storage_commitment_listener import StorageCommitmentListener
 from utils import (
     ConfigError,
@@ -34,9 +37,12 @@ from utils import (
     get_watch_folders_list,
     load_config,
     merge_ris_metadata,
+    save_config,
     setup_logging,
     wait_for_stable_file,
 )
+import web_server
+from his_client import HisClient
 from web_server import start_web_server_thread
 from worklist_client import WorklistClient
 
@@ -225,6 +231,13 @@ def main():
 
     logger = setup_logging(config)
     logger.info("Khởi động DICOM Gateway Service")
+    try:
+        # Mật khẩu HIS/FTP nhập dạng rõ trong config.yaml -> mã hoá ngay khi khởi động
+        if protect_config_secrets(config, data_dir_for(CONFIG_PATH)):
+            save_config(config, CONFIG_PATH)
+            logger.info("Đã mã hoá mật khẩu kết nối (HIS/FTP) trong config.yaml")
+    except Exception as exc:
+        logger.warning(f"Không mã hoá được mật khẩu trong config.yaml: {exc}")
     if getattr(sys, 'frozen', False):
         # Bản cài chạy dưới quyền LocalSystem: đổi port trong config.yaml -> firewall tự khớp sau khi khởi động lại
         configure_firewall(config, logger)
@@ -274,8 +287,26 @@ def main():
     observer.start()
     logger.info(f"Đang theo dõi các thư mục: {watch_folders_list}")
 
+    # Đẩy chỉ định HL7 lên FTP PACS: cấu hình đọc lại mỗi vòng (lưu trên Web có hiệu lực ngay)
+    secret_dir = data_dir_for(CONFIG_PATH)
+    current_config = lambda: web_server.app_config or config  # noqa: E731
+
+    def his_client_factory():
+        his_cfg = dict(current_config().get('his') or {})
+        return HisClient(his_cfg, decrypt_secret(his_cfg.get('password'), secret_dir), logger)
+
+    push_store = Hl7PushStore(config['paths']['registry_db'])
+    push_service = Hl7PushService(
+        push_store, current_config,
+        lambda: decrypt_secret((current_config().get('pacs_hl7') or {}).get('ftp_password'), secret_dir),
+        his_client_factory, os.path.join(secret_dir, 'hl7_sent'), logger,
+    )
+    push_worker = Hl7PushWorker(push_service, logger)
+    push_worker.start()
+
     # Khởi chạy Web Control Panel
-    start_web_server_thread(config, CONFIG_PATH, retry_worker, logger, start_time, registry, license_manager)
+    start_web_server_thread(config, CONFIG_PATH, retry_worker, logger, start_time, registry, license_manager,
+                            push_service)
 
     stop_event = threading.Event()
 
@@ -298,9 +329,11 @@ def main():
         worker.stop()
         retry_worker.stop()
         storage_commitment_listener.stop()
+        push_worker.stop()
         sender.close()
         retry_sender.close()
         registry.close()
+        push_store.close()
         logger.info("DICOM Gateway Service đã dừng.")
 
 

@@ -40,6 +40,7 @@ Client/export/failed/*
 *.sqlite3
 *.db
 .secret_key
+.config_key
 *.pkg
 
 # Secrets — private key ký license/bản vá và file license cấp cho từng khách hàng

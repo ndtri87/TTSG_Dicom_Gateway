@@ -116,6 +116,60 @@ def _validate_config(config):
     except re.error as exc:
         raise ConfigError(f"filename_pattern.regex không hợp lệ: {exc}")
 
+    _validate_his_config(config)
+
+
+def _validate_his_config(config):
+    """Các mục tích hợp HIS / đẩy HL7 là tuỳ chọn: chỉ kiểm tra khi được bật."""
+    his = config.get('his') or {}
+    modality_map = his.get('modality_map') or {}
+    if not isinstance(modality_map, dict):
+        raise ConfigError("his.modality_map phải là bảng {mã nhóm: modality}")
+    for group, modality in modality_map.items():
+        if not re.fullmatch(r'[A-Z0-9_]{0,16}', str(modality if modality is not None else '')):
+            raise ConfigError(
+                f"Modality '{modality}' của nhóm {group} không hợp lệ (chữ HOA/số, tối đa 16 ký tự, có thể để trống)"
+            )
+    if his.get('enabled'):
+        missing = [f"his.{k}" for k in ('server', 'database', 'user') if not str(his.get(k) or '').strip()]
+        if missing:
+            raise ConfigError("Thiếu tham số cấu hình HIS: " + ", ".join(missing))
+        for key in ('port', 'max_range_days', 'max_rows', 'login_timeout_sec', 'query_timeout_sec'):
+            if key in his:
+                try:
+                    if int(his[key]) <= 0:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    raise ConfigError(f"his.{key} phải là số nguyên dương")
+        if not isinstance(his.get('service_groups') or [], list):
+            raise ConfigError("his.service_groups phải là danh sách mã nhóm dịch vụ")
+
+    hl7 = config.get('pacs_hl7') or {}
+    if hl7.get('enabled'):
+        missing = [f"pacs_hl7.{k}" for k in ('ftp_host', 'ftp_user', 'ftp_folder') if not str(hl7.get(k) or '').strip()]
+        if missing:
+            raise ConfigError("Thiếu tham số cấu hình đẩy HL7: " + ", ".join(missing))
+        if not his.get('enabled'):
+            raise ConfigError("pacs_hl7 cần bật tích hợp HIS (his.enabled) để lấy dữ liệu chỉ định")
+        try:
+            start = int(hl7.get('message_id_start', 900000001))
+        except (TypeError, ValueError):
+            raise ConfigError("pacs_hl7.message_id_start phải là số nguyên")
+        # PACS đọc MSH-10 như số nguyên 32-bit; chừa khoảng trống phía trên
+        if not 1_000_000 <= start <= 2_000_000_000:
+            raise ConfigError("pacs_hl7.message_id_start phải trong khoảng 1.000.000 - 2.000.000.000")
+        for key in ('max_attempts', 'retry_interval_sec', 'ack_interval_sec', 'ack_window_hours', 'ftp_timeout_sec'):
+            if key in hl7:
+                try:
+                    if int(hl7[key]) <= 0:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    raise ConfigError(f"pacs_hl7.{key} phải là số nguyên dương")
+        inbox = str(hl7.get('ftp_folder') or '').rstrip('/')
+        for key in ('ack_good_folder', 'ack_error_folder'):
+            if hl7.get(key) and str(hl7[key]).rstrip('/') == inbox:
+                raise ConfigError(f"pacs_hl7.{key} không được trùng thư mục nhận ftp_folder")
+
 
 _STATS_CACHE_TTL_SEC = 10
 _stats_cache = {'at': 0.0, 'key': None, 'value': None}
