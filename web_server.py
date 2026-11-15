@@ -14,6 +14,7 @@ from flask import Flask, jsonify, redirect, render_template, request, session, u
 from dicom_builder import DicomBuildError, build_dicom_from_file
 from dicom_sender import DicomSender
 from utils import (
+    CONFIG_LOCK,
     ConfigError,
     authenticate_user,
     config_changes_require_restart,
@@ -34,6 +35,7 @@ from utils import (
     list_stations,
     list_users,
     load_config,
+    move_to_folder,
     save_config,
     test_ris_connection,
     update_user_password,
@@ -281,6 +283,33 @@ def admin_required(f):
     return decorated_function
 
 
+def _user_allowed_modalities():
+    """Modality người dùng hiện tại được phép (CHỮ HOA, giữ thứ tự cấu hình).
+
+    None = không giới hạn (Admin, quyền '*', hoặc chưa bật đăng nhập)."""
+    user = get_current_user()
+    if not user or user.get('role') == 'ADMIN':
+        return None
+    allowed = [str(m).strip().upper() for m in (user.get('allowed_modalities') or [])]
+    return None if '*' in allowed else allowed
+
+
+def _user_modality_scope():
+    """None = xem tất cả; ngược lại là tập modality được phép (KTV / trạm máy)."""
+    allowed = _user_allowed_modalities()
+    return None if allowed is None else set(allowed)
+
+
+def config_write(f):
+    """Route sửa config.yaml: đọc app_config và ghi file trong cùng CONFIG_LOCK
+    (tránh 2 request ghi đè thay đổi của nhau)."""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        with CONFIG_LOCK:
+            return f(*args, **kwargs)
+    return decorated_function
+
+
 @app.after_request
 def add_no_cache_header(response):
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
@@ -289,6 +318,15 @@ def add_no_cache_header(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'SAMEORIGIN'
     return response
+
+
+_restart_handler = None
+
+
+def set_restart_handler(handler):
+    """main.py đăng ký hàm dừng êm (xong file đang gửi, đóng CSDL) rồi thoát mã 3."""
+    global _restart_handler
+    _restart_handler = handler
 
 
 def _schedule_service_restart(reason: str) -> bool:
@@ -300,7 +338,7 @@ def _schedule_service_restart(reason: str) -> bool:
         return False
     if logger_ref:
         logger_ref.info(f"Khởi động lại dịch vụ để {reason}...")
-    threading.Timer(2.0, lambda: os._exit(3)).start()
+    threading.Timer(2.0, _restart_handler or (lambda: os._exit(3))).start()
     return True
 
 
@@ -537,6 +575,7 @@ def api_auth_me():
 
 @app.route('/api/auth/change-password', methods=['POST'])
 @login_required
+@config_write
 def api_auth_change_password():
     user = get_current_user()
     if not user:
@@ -574,6 +613,7 @@ def api_admin_list_stations():
 
 @app.route('/api/admin/stations/<station_id>/api-key', methods=['POST'])
 @admin_required
+@config_write
 def api_admin_generate_station_key(station_id):
     """Sinh mã kết nối Client Agent mới cho trạm (mã cũ lập tức bị vô hiệu)."""
     try:
@@ -588,6 +628,7 @@ def api_admin_generate_station_key(station_id):
 
 @app.route('/api/admin/stations', methods=['POST'])
 @admin_required
+@config_write
 def api_admin_upsert_station():
     """Thêm mới hoặc cập nhật thông tin Trạm thực hiện & Modality được phép."""
     data = request.get_json(silent=True) or {}
@@ -613,6 +654,7 @@ def api_admin_upsert_station():
 
 @app.route('/api/admin/stations/<station_id>', methods=['DELETE'])
 @admin_required
+@config_write
 def api_admin_delete_station(station_id):
     """Xóa Nơi thực hiện khỏi hệ thống."""
     try:
@@ -636,6 +678,7 @@ def api_admin_list_users():
 
 @app.route('/api/admin/users', methods=['POST'])
 @admin_required
+@config_write
 def api_admin_upsert_user():
     data = request.get_json(silent=True) or {}
     try:
@@ -657,6 +700,7 @@ def api_admin_upsert_user():
 
 @app.route('/api/admin/users/<username>', methods=['DELETE'])
 @admin_required
+@config_write
 def api_admin_delete_user(username):
     try:
         ok = delete_user(app_config, config_path, username)
@@ -904,6 +948,7 @@ def api_get_config():
 
 @app.route('/api/config', methods=['POST'])
 @admin_required
+@config_write
 def api_update_config():
     global app_config
     new_data = request.json
@@ -958,9 +1003,7 @@ def api_worklist():
     if not app_config or not app_config.get('ris', {}).get('enabled', False):
         return jsonify({'success': False, 'message': 'Tính năng RIS Worklist đang bị tắt trong config.yaml', 'items': [], 'counts': {'pending': 0, 'completed': 0, 'total': 0}})
 
-    user = get_current_user()
-    user_role = user.get('role', 'TECHNICIAN') if user else 'ADMIN'
-    allowed_modalities = user.get('allowed_modalities', ['*']) if user else ['*']
+    allowed_modalities = _user_allowed_modalities()
 
     date_str = request.args.get('date', '').strip().replace('-', '')
     patient_id = request.args.get('patient_id', '').strip()
@@ -970,8 +1013,8 @@ def api_worklist():
     if status_filter not in ('PENDING', 'COMPLETED', 'ALL'):
         status_filter = 'PENDING'
 
-    # Scope restriction for technician
-    if user_role != 'ADMIN' and '*' not in allowed_modalities:
+    # KTV / trạm máy chỉ được truy vấn modality được phân công
+    if allowed_modalities:
         if modality and modality not in allowed_modalities:
             modality = allowed_modalities[0]
         elif not modality and len(allowed_modalities) == 1:
@@ -981,7 +1024,7 @@ def api_worklist():
         client = WorklistClient(app_config['ris'], logger_ref)
         items = client.query_worklist(date_str=date_str, patient_id=patient_id, patient_name=patient_name, modality=modality)
 
-        if user_role != 'ADMIN' and '*' not in allowed_modalities:
+        if allowed_modalities is not None:
             items = [it for it in items if (it.get('modality') or '').upper() in allowed_modalities]
 
         # Đối soát với CSDL SQLite để kiểm tra ca nào đã đẩy PACS thành công (status = 'SUCCESS')
@@ -1055,13 +1098,6 @@ def _his_enabled():
     return bool(((app_config or {}).get('his') or {}).get('enabled'))
 
 
-def _user_modality_scope():
-    """None = xem tất cả; ngược lại là tập modality được phép (KTV / trạm máy)."""
-    user = get_current_user()
-    if not user or user.get('role') == 'ADMIN':
-        return None
-    allowed = [str(m).upper() for m in (user.get('allowed_modalities') or [])]
-    return None if '*' in allowed else set(allowed)
 
 
 def _his_disabled_response():
@@ -1429,20 +1465,26 @@ def api_studies():
     if not registry_ref:
         return jsonify({'success': False, 'message': 'Registry chưa khởi tạo', 'studies': []})
 
-    user = get_current_user()
-    user_role = user.get('role', 'TECHNICIAN') if user else 'ADMIN'
-    allowed_modalities = user.get('allowed_modalities', ['*']) if user else ['*']
-
+    scope = _user_modality_scope()
     status_filter = request.args.get('status', 'ALL').strip()
     search = request.args.get('search', '').strip()
 
     try:
         studies = registry_ref.get_studies(status_filter=status_filter, search_keyword=search)
-        if user_role != 'ADMIN' and '*' not in allowed_modalities:
-            studies = [s for s in studies if (s.get('modality') or '').upper() in allowed_modalities]
+        if scope is not None:
+            studies = [s for s in studies if (s.get('modality') or '').upper() in scope]
         return jsonify({'success': True, 'studies': studies})
     except Exception as exc:
         return jsonify({'success': False, 'message': f"Lỗi lấy lịch sử ca chụp: {exc}", 'studies': []})
+
+
+def _archive_quietly(path, folder):
+    """Dời file sang thư mục lưu; lỗi chỉ ghi log (không làm hỏng kết quả ca đã gửi PACS)."""
+    try:
+        move_to_folder(path, folder)
+    except OSError as exc:
+        if logger_ref:
+            logger_ref.warning(f"[Web Upload] Không dời được {path} sang {folder}: {exc}")
 
 
 @app.route('/api/upload-manual', methods=['POST'])
@@ -1451,9 +1493,7 @@ def api_upload_manual():
     if not app_config:
         return jsonify({'success': False, 'message': 'Hệ thống chưa tải cấu hình'}), 500
 
-    user = get_current_user()
-    user_role = user.get('role', 'TECHNICIAN') if user else 'ADMIN'
-    allowed_modalities = user.get('allowed_modalities', ['*']) if user else ['*']
+    allowed_modalities = _user_allowed_modalities()
 
     uploaded_files = request.files.getlist('files') or request.files.getlist('file')
     if not uploaded_files or all(f.filename == '' for f in uploaded_files):
@@ -1468,20 +1508,18 @@ def api_upload_manual():
     form_study_instance_uid = request.form.get('study_instance_uid', '').strip()
     main_report_filename = request.form.get('main_report_filename', '').strip()
 
-    # Scope validation for technician
-    if user_role != 'ADMIN' and '*' not in allowed_modalities:
+    # KTV / trạm máy chỉ được đẩy ca thuộc modality được phân công
+    if allowed_modalities is not None:
         if form_modality and form_modality not in allowed_modalities:
             return jsonify({'success': False, 'message': f'Bạn không có quyền đẩy ca thuộc Modality [{form_modality}]'}), 403
-        if not form_modality and len(allowed_modalities) >= 1:
+        if not form_modality and allowed_modalities:
             form_modality = allowed_modalities[0]
 
     staging_dir = app_config.get('paths', {}).get('dicom_staging_folder', './data/dicom_staging')
     processed_dir = app_config.get('paths', {}).get('processed_folder', './data/processed')
     failed_dir = app_config.get('paths', {}).get('failed_folder', './data/failed')
-
     os.makedirs(staging_dir, exist_ok=True)
-    os.makedirs(processed_dir, exist_ok=True)
-    os.makedirs(failed_dir, exist_ok=True)
+    default_value = app_config.get('metadata', {}).get('default_value', 'UNKNOWN')
 
     sender = DicomSender(app_config['pacs'], logger_ref)
     results = []
@@ -1513,11 +1551,10 @@ def api_upload_manual():
 
         temp_input_path = dedupe_destination(os.path.join(staging_dir, f"upload_{filename}"))
         file_obj.save(temp_input_path)
+        metadata = {}
 
         try:
-            metadata, warnings = extract_metadata_from_filename(
-                filename, app_config['filename_pattern'], app_config['metadata']['default_value']
-            )
+            metadata, _ = extract_metadata_from_filename(filename, app_config['filename_pattern'], default_value)
 
             if form_patient_id:
                 metadata['patient_id'] = form_patient_id
@@ -1586,15 +1623,17 @@ def api_upload_manual():
             dicom_filename = os.path.basename(dicom_path)
             success, send_err = sender.send(dicom_path)
 
+            # File DICOM đi theo kết quả gửi (như luồng watcher/retry) — không để lại trong staging
+            _archive_quietly(dicom_path, processed_dir if success else failed_dir)
+
             if success:
-                is_unknown_meta = (metadata.get('patient_id') == 'UNKNOWN') or (metadata.get('accession_number') == 'UNKNOWN')
+                is_unknown_meta = default_value in (metadata.get('patient_id'), metadata.get('accession_number'))
                 if logger_ref:
                     if is_unknown_meta:
                         logger_ref.warning(f"[Web Upload] Đã đóng gói DICOM {dicom_filename} & gửi PACS thành công nhưng thiếu metadata (PatientID={metadata.get('patient_id')}, Accession={metadata.get('accession_number')}). File có thể nằm trong mục Unmatched trên PACS.")
                     else:
                         logger_ref.info(f"[Web Upload] Đã đóng gói DICOM {dicom_filename} & gửi PACS thành công cho {filename} (SOPInstanceUID={sop_uid})")
-                target_orig = dedupe_destination(os.path.join(processed_dir, filename))
-                os.replace(temp_input_path, target_orig)
+                move_to_folder(temp_input_path, processed_dir, filename)
                 if registry_ref:
                     registry_ref.record_study(filename, metadata, 'SUCCESS', sop_instance_uid=sop_uid)
 
@@ -1613,8 +1652,7 @@ def api_upload_manual():
             else:
                 if logger_ref:
                     logger_ref.error(f"[Web Upload] Gửi PACS thất bại cho {filename}: {send_err}")
-                target_failed = dedupe_destination(os.path.join(failed_dir, filename))
-                os.replace(temp_input_path, target_failed)
+                move_to_folder(temp_input_path, failed_dir, filename)
                 if registry_ref:
                     registry_ref.record_study(filename, metadata, 'FAILED', last_error=send_err)
                 results.append({
@@ -1624,11 +1662,10 @@ def api_upload_manual():
                 })
 
         except DicomBuildError as build_err:
-            target_failed = dedupe_destination(os.path.join(failed_dir, filename))
             if os.path.exists(temp_input_path):
-                os.replace(temp_input_path, target_failed)
+                move_to_folder(temp_input_path, failed_dir, filename)
             if registry_ref:
-                registry_ref.record_study(filename, metadata if 'metadata' in locals() else {}, 'FAILED', last_error=str(build_err))
+                registry_ref.record_study(filename, metadata, 'FAILED', last_error=str(build_err))
             results.append({'file': filename, 'success': False, 'message': f'Lỗi đóng gói DICOM: {build_err}'})
         except Exception as exc:
             if os.path.exists(temp_input_path) and os.path.isfile(temp_input_path):

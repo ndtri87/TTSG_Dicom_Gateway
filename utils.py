@@ -1,11 +1,17 @@
 """Hàm hỗ trợ: đọc/validate config, logging, kiểm tra file ổn định,
 trích xuất metadata từ tên file, và registry chống xử lý trùng lặp."""
+import functools
 import hashlib
+import hmac
 import logging
 import logging.handlers
 import os
 import re
+import secrets
+import shutil
 import sqlite3
+import subprocess
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -16,6 +22,64 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 class ConfigError(Exception):
     pass
+
+
+# Mọi thao tác đọc-sửa-ghi config.yaml (Web 8 luồng, bootstrap lúc khởi động) đi qua lock này:
+# tránh mất cập nhật khi hai request cùng lưu, và tránh hai luồng cùng ghi đè file.
+CONFIG_LOCK = threading.RLock()
+
+
+def config_mutation(func):
+    """Bọc hàm sửa cấu hình trong CONFIG_LOCK (RLock nên lồng nhau an toàn)."""
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        with CONFIG_LOCK:
+            return func(*args, **kwargs)
+    return wrapper
+
+
+def atomic_write(path, data, encoding='utf-8', retries=5):
+    """Ghi file nguyên tử: ghi file tạm cùng thư mục -> fsync -> os.replace.
+
+    Mất điện / lỗi giữa chừng không bao giờ để lại file dở dang (config.yaml hỏng thì
+    service không khởi động lại được). Trên Windows os.replace có thể tạm bị từ chối khi
+    antivirus/indexer đang mở file đích -> thử lại vài lần."""
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    payload = data.encode(encoding) if isinstance(data, str) else data
+    fd, tmp_path = tempfile.mkstemp(prefix=f'.{os.path.basename(path)}.', suffix='.tmp', dir=directory)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(retries):
+            try:
+                os.replace(tmp_path, path)
+                return
+            except PermissionError:
+                if attempt == retries - 1:
+                    raise
+                time.sleep(0.1 * (attempt + 1))
+    except BaseException:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def move_to_folder(src_path, dest_folder, dest_name=None):
+    """Chuyển file vào thư mục (tự tạo), không ghi đè file trùng tên. Trả về đường dẫn đích."""
+    os.makedirs(dest_folder, exist_ok=True)
+    dest_path = dedupe_destination(os.path.join(dest_folder, dest_name or os.path.basename(src_path)))
+    shutil.move(src_path, dest_path)
+    return dest_path
+
+
+def normalize_person_name(value) -> str:
+    """Tên DICOM 'NGUYEN^VAN_A' -> 'NGUYEN VAN A' (gộp khoảng trắng)."""
+    return ' '.join(str(value or '').replace('^', ' ').replace('_', ' ').split())
 
 
 REQUIRED_CONFIG_KEYS = {
@@ -44,10 +108,11 @@ def load_config(path):
 
 
 def save_config(config, path):
-    """Lưu dict cấu hình vào file YAML với định dạng đẹp."""
+    """Lưu dict cấu hình vào file YAML (validate trước, ghi nguyên tử, tuần tự hoá giữa các luồng)."""
     _validate_config(config)
-    with open(path, 'w', encoding='utf-8') as f:
-        yaml.safe_dump(config, f, allow_unicode=True, sort_keys=False, default_flow_style=False)
+    text = yaml.safe_dump(config, allow_unicode=True, sort_keys=False, default_flow_style=False)
+    with CONFIG_LOCK:
+        atomic_write(path, text)
 
 
 def get_watch_folders_list(config):
@@ -334,7 +399,7 @@ def extract_metadata_from_filename(filename, pattern_config, default_value):
     if not groups.get('patient_name'):
         warnings.append("Không trích xuất được PatientName từ tên file")
     else:
-        patient_name = ' '.join(str(patient_name).replace('^', ' ').replace('_', ' ').split())
+        patient_name = normalize_person_name(patient_name)
 
     raw_date = groups.get('study_date')
     study_date = ''
@@ -370,7 +435,7 @@ def merge_ris_metadata(metadata, ris_data):
         value = ris_data.get(key)
         if value:
             if key == 'patient_name':
-                value = ' '.join(str(value).replace('^', ' ').replace('_', ' ').split())
+                value = normalize_person_name(value)
             merged[key] = value
     return merged
 
@@ -447,6 +512,8 @@ class ProcessedRegistry:
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_studies_status ON studies(status)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_studies_study_date ON studies(study_date)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_studies_created_at ON studies(created_at)")
+            # RetryWorker cập nhật lại trạng thái ca RETRYING theo SOPInstanceUID
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_studies_sop ON studies(sop_instance_uid)")
             # WAL: ghi không chặn đọc, ít fsync hơn, vẫn an toàn khi mất điện
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -494,6 +561,25 @@ class ProcessedRegistry:
                 ),
             )
             self._conn.commit()
+
+    def update_retrying_study(self, status, sop_instance_uid=None, file_hash=None, last_error=None):
+        """Chuyển ca đang RETRYING sang trạng thái cuối (SUCCESS/FAILED) sau khi gửi lại.
+
+        Khớp theo SOPInstanceUID (duy nhất mỗi file DICOM); thiếu thì theo file_hash.
+        Trả về số dòng được cập nhật."""
+        if sop_instance_uid:
+            where, key = "sop_instance_uid = ?", sop_instance_uid
+        elif file_hash:
+            where, key = "file_hash = ?", file_hash
+        else:
+            return 0
+        with self._lock:
+            cur = self._conn.execute(
+                f"UPDATE studies SET status = ?, last_error = ?, updated_at = ? WHERE status = 'RETRYING' AND {where}",
+                (status, last_error, datetime.now().isoformat(), key),
+            )
+            self._conn.commit()
+            return cur.rowcount
 
     def get_studies(self, status_filter=None, search_keyword=None, limit=100):
         with self._lock:
@@ -547,7 +633,6 @@ class ProcessedRegistry:
 
     def get_modality_stats(self, date_str=None):
         """Tổng hợp thống kê theo từng Modality (tổng ca, thành công, retry, lỗi, lần hoạt động cuối)."""
-        import re
         if not date_str:
             today_date = datetime.now().strftime('%Y%m%d')
             today_iso = datetime.now().strftime('%Y-%m-%d')
@@ -612,41 +697,16 @@ class ProcessedRegistry:
                     }
                 return stats[code]
 
-            for r in rows_today:
-                code = r['mod_code']
-                status = str(r['status']).upper()
-                cnt = r['count']
-                entry = _get_entry(code)
-                entry['today']['total'] += cnt
-                if status == 'SUCCESS':
-                    entry['today']['success'] += cnt
-                elif status == 'RETRYING':
-                    entry['today']['retrying'] += cnt
-                elif status == 'FAILED':
-                    entry['today']['failed'] += cnt
-                elif status == 'DUPLICATE':
-                    entry['today']['duplicate'] += cnt
-
-                if r['last_seen'] and (not entry['last_activity'] or r['last_seen'] > entry['last_activity']):
-                    entry['last_activity'] = r['last_seen']
-
-            for r in rows_all:
-                code = r['mod_code']
-                status = str(r['status']).upper()
-                cnt = r['count']
-                entry = _get_entry(code)
-                entry['all_time']['total'] += cnt
-                if status == 'SUCCESS':
-                    entry['all_time']['success'] += cnt
-                elif status == 'RETRYING':
-                    entry['all_time']['retrying'] += cnt
-                elif status == 'FAILED':
-                    entry['all_time']['failed'] += cnt
-                elif status == 'DUPLICATE':
-                    entry['all_time']['duplicate'] += cnt
-
-                if r['last_seen'] and (not entry['last_activity'] or r['last_seen'] > entry['last_activity']):
-                    entry['last_activity'] = r['last_seen']
+            for bucket, rows in (('today', rows_today), ('all_time', rows_all)):
+                for r in rows:
+                    entry = _get_entry(r['mod_code'])
+                    counters = entry[bucket]
+                    counters['total'] += r['count']
+                    status_key = str(r['status']).lower()
+                    if status_key in counters and status_key != 'total':
+                        counters[status_key] += r['count']
+                    if r['last_seen'] and (not entry['last_activity'] or r['last_seen'] > entry['last_activity']):
+                        entry['last_activity'] = r['last_seen']
 
             for r in rows_recent:
                 code = (r['modality'] or 'OT').strip().upper() or 'OT'
@@ -693,7 +753,6 @@ def configure_firewall(config: dict, logger=None) -> bool:
     """Đồng bộ Windows Firewall theo port trong config.yaml (xóa rule cũ, mở port hiện tại).
 
     Cần quyền Administrator/LocalSystem (service WinSW chạy bằng LocalSystem)."""
-    import subprocess
     if os.name != 'nt':
         return False
     web_port, sc_port = get_firewall_ports(config)
@@ -724,12 +783,12 @@ MIN_PASSWORD_LENGTH = 6
 INITIAL_ADMIN_PASSWORD_FILE = 'initial_admin_password.txt'
 
 
+@config_mutation
 def ensure_bootstrap_admin(config: dict, config_path: str, data_dir: str, logger=None) -> str | None:
     """Lần chạy đầu tại site mới (auth bật nhưng chưa có tài khoản nào): tạo tài khoản 'admin'
     với mật khẩu ngẫu nhiên riêng cho từng máy, ghi vào data/initial_admin_password.txt.
 
     Tránh việc bộ cài mang theo mật khẩu mẫu giống nhau ở mọi bệnh viện. Trả về mật khẩu nếu vừa tạo."""
-    import secrets
     auth = config.get('auth')
     if not isinstance(auth, dict) or not auth.get('enabled', True) or auth.get('users'):
         return None
@@ -827,6 +886,7 @@ def list_users(config: dict) -> list[dict]:
     return clean_list
 
 
+@config_mutation
 def update_user_password(config: dict, config_path: str, username: str, new_password: str) -> bool:
     """Cập nhật mật khẩu mới cho tài khoản."""
     user = get_user_by_username(config, username)
@@ -837,6 +897,7 @@ def update_user_password(config: dict, config_path: str, username: str, new_pass
     return True
 
 
+@config_mutation
 def upsert_user(config: dict, config_path: str, user_data: dict) -> dict:
     """Thêm mới hoặc cập nhật thông tin tài khoản."""
     if 'auth' not in config:
@@ -880,6 +941,7 @@ def upsert_user(config: dict, config_path: str, user_data: dict) -> dict:
     return get_user_by_username(config, username)
 
 
+@config_mutation
 def delete_user(config: dict, config_path: str, username: str) -> bool:
     """Xóa tài khoản khỏi danh sách (chặn xóa tài khoản admin cuối cùng)."""
     auth = get_auth_config(config)
@@ -993,9 +1055,9 @@ def list_stations(config: dict, include_api_key: bool = False) -> list[dict]:
     return result
 
 
+@config_mutation
 def generate_station_api_key(config: dict, config_path: str, station_id: str) -> str:
     """Sinh (hoặc sinh lại, vô hiệu khóa cũ) mã kết nối Client Agent cho một trạm."""
-    import secrets
     station = get_station_by_id(config, station_id)
     if not station:
         raise ValueError(f"Không tìm thấy nơi thực hiện [{station_id}]")
@@ -1006,7 +1068,6 @@ def generate_station_api_key(config: dict, config_path: str, station_id: str) ->
 
 def get_station_by_api_key(config: dict, api_key: str) -> dict | None:
     """Tìm trạm theo mã kết nối Client Agent (so sánh hằng thời gian)."""
-    import hmac
     key = (api_key or '').strip()
     if len(key) < 16:
         return None
@@ -1027,6 +1088,7 @@ def get_station_by_id(config: dict, station_id: str) -> dict | None:
     return None
 
 
+@config_mutation
 def upsert_station(config: dict, config_path: str, station_data: dict) -> dict:
     """Thêm mới hoặc cập nhật thông tin trạm thực hiện."""
     stations = get_stations_config(config)
@@ -1064,6 +1126,7 @@ def upsert_station(config: dict, config_path: str, station_data: dict) -> dict:
     return get_station_by_id(config, st_id)
 
 
+@config_mutation
 def delete_station(config: dict, config_path: str, station_id: str) -> bool:
     """Xóa trạm thực hiện khỏi danh sách."""
     stations = get_stations_config(config)
@@ -1094,7 +1157,6 @@ def get_or_create_secret_key(data_dir: str = './data', explicit_key: str = None)
         except Exception:
             pass
 
-    import secrets
     new_key = secrets.token_hex(32)
     try:
         with open(key_file, 'w', encoding='utf-8') as f:

@@ -7,9 +7,9 @@ NSSM (`nssm install DicomGateway <python.exe> <đường dẫn main.py>`) thay v
 viết thêm code phụ thuộc pywin32 — đơn giản và ít rủi ro hơn khi vận hành.
 """
 import json
+import logging
 import os
 import queue
-import shutil
 import signal
 import sys
 import threading
@@ -29,14 +29,15 @@ from storage_commitment_listener import StorageCommitmentListener
 from utils import (
     ConfigError,
     ProcessedRegistry,
+    atomic_write,
     compute_file_hash,
     configure_firewall,
-    dedupe_destination,
     ensure_bootstrap_admin,
     extract_metadata_from_filename,
     get_watch_folders_list,
     load_config,
     merge_ris_metadata,
+    move_to_folder,
     save_config,
     setup_logging,
     wait_for_stable_file,
@@ -61,6 +62,39 @@ except Exception:
 
 CONFIG_PATH = os.environ.get('DICOM_GATEWAY_CONFIG', os.path.join(APP_DIR, 'config.yaml'))
 
+# Mã thoát khi tự khởi động lại (WinSW onfailure=restart chạy lại service)
+RESTART_EXIT_CODE = 3
+# Thời gian tối đa chờ các luồng hoàn tất file đang xử lý trước khi buộc thoát
+WORKER_JOIN_TIMEOUT_SEC = 60
+FORCED_EXIT_AFTER_SEC = 120
+
+
+def is_supported_file(path):
+    return os.path.splitext(path)[1].lower() in SUPPORTED_EXTENSIONS
+
+
+def enqueue_existing_files(watch_folders, work_queue, logger=None):
+    """Đưa vào hàng đợi các file đã nằm sẵn trong thư mục theo dõi lúc khởi động.
+
+    watchdog chỉ báo file MỚI; file thả vào lúc service tắt, hoặc còn trong hàng đợi (RAM)
+    khi service khởi động lại, sẽ kẹt mãi nếu không quét lại. File cũ nhất xử lý trước."""
+    found = []
+    for item in watch_folders:
+        folder = item['path']
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if entry.is_file() and is_supported_file(entry.name):
+                        found.append((entry.stat().st_mtime, entry.path, item.get('modality', 'OT')))
+        except OSError as exc:
+            if logger:
+                logger.warning(f"Không quét được thư mục theo dõi {folder}: {exc}")
+    found.sort()
+    for _, path, modality in found:
+        work_queue.put((path, modality))
+    if found and logger:
+        logger.info(f"Tìm thấy {len(found)} file chờ xử lý sẵn trong thư mục theo dõi, đã đưa vào hàng đợi")
+    return len(found)
 
 
 class InboxHandler(FileSystemEventHandler):
@@ -79,13 +113,13 @@ class InboxHandler(FileSystemEventHandler):
     def _maybe_enqueue(self, path, is_directory):
         if is_directory:
             return
-        if os.path.splitext(path)[1].lower() in SUPPORTED_EXTENSIONS:
+        if is_supported_file(path):
             self.work_queue.put((path, self.folder_modality))
 
 
 class GatewayWorker(threading.Thread):
     def __init__(self, config, work_queue, registry, sender, worklist_client, logger, license_manager=None):
-        super().__init__(daemon=True)
+        super().__init__(daemon=True, name='GatewayWorker')
         self.license_manager = license_manager
         self.config = config
         self.work_queue = work_queue
@@ -116,6 +150,10 @@ class GatewayWorker(threading.Thread):
                 self.work_queue.task_done()
 
     def _process(self, path, folder_modality='OT'):
+        if not os.path.exists(path):
+            # Cùng một file có thể vào hàng đợi 2 lần (sự kiện created + moved, hoặc quét lúc khởi động)
+            self.logger.info(f"File không còn trong thư mục theo dõi (đã xử lý hoặc bị dời đi), bỏ qua: {path}")
+            return
         watcher_cfg = self.config['watcher']
         if not wait_for_stable_file(
             path, watcher_cfg['stability_check_interval_sec'], watcher_cfg['stability_check_count']
@@ -184,21 +222,13 @@ class GatewayWorker(threading.Thread):
             self._enqueue_retry(dicom_path, file_hash, filename, sop_uid, error)
 
     def _move_original(self, path, dest_folder):
-        os.makedirs(dest_folder, exist_ok=True)
-        dest_path = dedupe_destination(os.path.join(dest_folder, os.path.basename(path)))
-        shutil.move(path, dest_path)
+        move_to_folder(path, dest_folder)
 
     def _archive_dicom(self, dicom_path):
-        dest_folder = self.config['paths']['processed_folder']
-        os.makedirs(dest_folder, exist_ok=True)
-        dest_path = dedupe_destination(os.path.join(dest_folder, os.path.basename(dicom_path)))
-        shutil.move(dicom_path, dest_path)
+        move_to_folder(dicom_path, self.config['paths']['processed_folder'])
 
     def _enqueue_retry(self, dicom_path, file_hash, filename, sop_uid, error):
-        retry_folder = self.config['paths']['retry_queue_folder']
-        os.makedirs(retry_folder, exist_ok=True)
-        dest_dcm_path = dedupe_destination(os.path.join(retry_folder, os.path.basename(dicom_path)))
-        shutil.move(dicom_path, dest_dcm_path)
+        dest_dcm_path = move_to_folder(dicom_path, self.config['paths']['retry_queue_folder'])
 
         backoff_schedule = self.config['retry']['backoff_schedule_sec']
         sidecar = {
@@ -212,8 +242,7 @@ class GatewayWorker(threading.Thread):
             'next_attempt_at': (datetime.now() + timedelta(seconds=backoff_schedule[0])).isoformat(),
         }
         json_path = os.path.splitext(dest_dcm_path)[0] + '.json'
-        with open(json_path, 'w', encoding='utf-8') as f:
-            json.dump(sidecar, f, ensure_ascii=False, indent=2)
+        atomic_write(json_path, json.dumps(sidecar, ensure_ascii=False, indent=2))
         self.logger.info(f"Đã xếp file vào hàng đợi retry: {dest_dcm_path}")
 
 
@@ -286,6 +315,8 @@ def main():
         observer.schedule(handler, item['path'], recursive=False)
     observer.start()
     logger.info(f"Đang theo dõi các thư mục: {watch_folders_list}")
+    # Quét SAU khi observer chạy: file đến trong lúc quét không bị lọt (trùng thì worker tự bỏ qua)
+    enqueue_existing_files(watch_folders_list, work_queue, logger)
 
     # Đẩy chỉ định HL7 lên FTP PACS: cấu hình đọc lại mỗi vòng (lưu trên Web có hiệu lực ngay)
     secret_dir = data_dir_for(CONFIG_PATH)
@@ -309,10 +340,24 @@ def main():
                             push_service)
 
     stop_event = threading.Event()
+    exit_code = 0
 
     def _handle_signal(signum, frame):
         logger.info(f"Nhận tín hiệu dừng ({signum}), đang tắt service...")
         stop_event.set()
+
+    def _request_restart():
+        # Web lưu cấu hình / áp bản vá: dừng êm (xong file đang gửi) rồi thoát mã 3 để WinSW chạy lại.
+        nonlocal exit_code
+        exit_code = RESTART_EXIT_CODE
+        logger.info("Đang dừng các tiến trình để khởi động lại dịch vụ...")
+        stop_event.set()
+        # Lưới an toàn: nếu có luồng treo, vẫn buộc thoát để service không đứng im
+        forced = threading.Timer(FORCED_EXIT_AFTER_SEC, lambda: os._exit(RESTART_EXIT_CODE))
+        forced.daemon = True
+        forced.start()
+
+    web_server.set_restart_handler(_request_restart)
 
     signal.signal(signal.SIGINT, _handle_signal)
     try:
@@ -325,16 +370,21 @@ def main():
             stop_event.wait(1)
     finally:
         observer.stop()
-        observer.join()
-        worker.stop()
-        retry_worker.stop()
+        observer.join(timeout=10)
+        background = (worker, retry_worker, push_worker)
+        for thread in background:
+            thread.stop()
         storage_commitment_listener.stop()
-        push_worker.stop()
-        sender.close()
-        retry_sender.close()
+        for thread in background:
+            thread.join(timeout=WORKER_JOIN_TIMEOUT_SEC)
+            if thread.is_alive():
+                logger.warning(f"Luồng {thread.name} chưa dừng sau {WORKER_JOIN_TIMEOUT_SEC}s, vẫn tiếp tục tắt")
         registry.close()
         push_store.close()
         logger.info("DICOM Gateway Service đã dừng.")
+        if exit_code:
+            logging.shutdown()
+            os._exit(exit_code)
 
 
 if __name__ == '__main__':

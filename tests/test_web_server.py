@@ -118,9 +118,11 @@ def test_api_upload_manual_study_instance_uid_batch():
 
         with patch('web_server.DicomSender') as MockSender:
             mock_instance = MagicMock()
-            sent_dicom_files = []
+            sent_datasets = []
+
             def fake_send(dicom_path):
-                sent_dicom_files.append(dicom_path)
+                # Đọc ngay lúc gửi: sau khi gửi, file .dcm được dời khỏi staging sang processed/
+                sent_datasets.append(pydicom.dcmread(dicom_path))
                 return True, None
             mock_instance.send.side_effect = fake_send
             MockSender.return_value = mock_instance
@@ -142,21 +144,16 @@ def test_api_upload_manual_study_instance_uid_batch():
             assert res.status_code == 200
             data = res.get_json()
             assert data['success'] is True
-            assert len(sent_dicom_files) == 2
+            assert len(sent_datasets) == 2
+            for ds, instance_number in zip(sent_datasets, ('1', '2')):
+                assert ds.PatientID == 'BN18000991'
+                assert ds.AccessionNumber == '3040784'
+                assert ds.StudyInstanceUID == expected_study_uid
+                assert ds.InstanceNumber == instance_number
 
-            with open(sent_dicom_files[0], 'rb') as f1:
-                ds1 = pydicom.dcmread(f1)
-                assert ds1.PatientID == 'BN18000991'
-                assert ds1.AccessionNumber == '3040784'
-                assert ds1.StudyInstanceUID == expected_study_uid
-                assert ds1.InstanceNumber == '1'
-
-            with open(sent_dicom_files[1], 'rb') as f2:
-                ds2 = pydicom.dcmread(f2)
-                assert ds2.PatientID == 'BN18000991'
-                assert ds2.AccessionNumber == '3040784'
-                assert ds2.StudyInstanceUID == expected_study_uid
-                assert ds2.InstanceNumber == '2'
+            # Không còn file DICOM nào sót lại trong staging
+            assert not [n for n in os.listdir(staging_dir) if n.endswith('.dcm')]
+            assert len([n for n in os.listdir(config['paths']['processed_folder']) if n.endswith('.dcm')]) == 2
 
 
 def test_api_modalities_summary():
