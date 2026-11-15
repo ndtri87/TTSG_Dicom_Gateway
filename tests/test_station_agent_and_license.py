@@ -1,7 +1,6 @@
 """Client Agent xác thực bằng mã trạm, tài khoản admin ban đầu, và thực thi bản quyền."""
 import io
 import json
-import os
 from datetime import date, timedelta
 from unittest.mock import patch
 

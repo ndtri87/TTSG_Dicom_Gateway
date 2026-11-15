@@ -2,11 +2,12 @@
 Tự động theo dõi thư mục local, nạp ảnh/PDF và đẩy về Gateway Server trung tâm.
 Hỗ trợ chế độ Offline Buffer: Giữ hàng đợi tại máy local và tự gửi bù khi Server online.
 """
+import logging
 import os
 import shutil
 import sys
 import time
-import logging
+
 import requests
 import yaml
 
@@ -19,7 +20,7 @@ def setup_logging():
     logger = logging.getLogger('ClientAgent')
     logger.setLevel(logging.INFO)
     formatter = logging.Formatter('%(asctime)s [%(levelname)s] %(message)s')
-    
+
     sh = logging.StreamHandler(sys.stdout)
     sh.setFormatter(formatter)
     logger.addHandler(sh)
@@ -64,7 +65,7 @@ def is_file_stable(file_path, checks=2, delay=1.0):
 def send_file_to_server(server_url, file_path, logger, station_key=None):
     filename = os.path.basename(file_path)
     url = f"{server_url.rstrip('/')}/api/upload-manual"
-    
+
     try:
         with open(file_path, 'rb') as f:
             files = {'files': (filename, f, 'application/octet-stream')}

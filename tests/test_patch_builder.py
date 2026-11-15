@@ -186,9 +186,11 @@ def test_patch_with_path_traversal_rejected():
         import base64
         import hashlib
         import json
+
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import padding
         from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
         from license_generator import load_private_key_pem
 
         payload = b"PWNED"

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
+
 from utils import hash_password  # noqa: E402
 from web_server import app, init_web_app  # noqa: E402
 
@@ -780,14 +781,6 @@ def test_api_license_endpoints():
         # 4. Kiểm tra lại qua GET /api/license/status
         res_check = client.get('/api/license/status')
         assert res_check.get_json()['license']['status'] == 'VALID'
-
-
-
-
-
-
-
-
 
 
 def test_api_upload_manual_blocks_path_traversal():

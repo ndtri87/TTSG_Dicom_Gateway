@@ -302,7 +302,6 @@ def test_ris_connection(ris_config):
         return False, f"Lỗi kết nối RIS: {exc}"
 
 
-
 def setup_logging(config):
     log_cfg = config['logging']
     os.makedirs(log_cfg['log_folder'], exist_ok=True)
@@ -540,7 +539,7 @@ class ProcessedRegistry:
         with self._lock:
             self._conn.execute(
                 """
-                INSERT INTO studies 
+                INSERT INTO studies
                 (file_hash, filename, patient_id, patient_name, study_date, accession_number, study_description, modality, sop_instance_uid, status, last_error, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -604,8 +603,8 @@ class ProcessedRegistry:
         Dùng để đối soát với RIS Worklist và ẩn/phân loại các ca đã thực hiện đẩy PACS."""
         with self._lock:
             sql = """
-                SELECT accession_number, patient_id, patient_name, study_date, modality, sop_instance_uid, created_at 
-                FROM studies 
+                SELECT accession_number, patient_id, patient_name, study_date, modality, sop_instance_uid, created_at
+                FROM studies
                 WHERE status = 'SUCCESS' AND accession_number IS NOT NULL AND TRIM(accession_number) != ''
             """
             params = []
@@ -644,7 +643,7 @@ class ProcessedRegistry:
         with self._lock:
             # Lấy thống kê hôm nay
             sql_today = """
-                SELECT 
+                SELECT
                     COALESCE(NULLIF(UPPER(TRIM(modality)), ''), 'OT') as mod_code,
                     status,
                     COUNT(*) as count,
@@ -658,7 +657,7 @@ class ProcessedRegistry:
 
             # Lấy thống kê toàn thời gian (All-Time)
             sql_all = """
-                SELECT 
+                SELECT
                     COALESCE(NULLIF(UPPER(TRIM(modality)), ''), 'OT') as mod_code,
                     status,
                     COUNT(*) as count,
@@ -671,7 +670,7 @@ class ProcessedRegistry:
 
             # Lấy ca chụp gần nhất của từng modality
             sql_recent = """
-                SELECT 
+                SELECT
                     s1.id, s1.modality, s1.patient_id, s1.patient_name, s1.accession_number,
                     s1.study_description, s1.status, s1.created_at
                 FROM studies s1
@@ -1164,6 +1163,3 @@ def get_or_create_secret_key(data_dir: str = './data', explicit_key: str = None)
     except Exception:
         pass
     return new_key
-
-
-

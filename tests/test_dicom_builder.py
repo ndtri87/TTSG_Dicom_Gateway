@@ -133,6 +133,7 @@ def test_build_dicom_with_report_metadata():
 
 def test_build_dicom_modalities():
     from PIL import Image
+
     from dicom_builder import (
         CT_IMAGE_STORAGE_SOP_CLASS,
         DIGITAL_XRAY_IMAGE_STORAGE_SOP_CLASS,
@@ -165,5 +166,3 @@ def test_build_dicom_modalities():
             ds = pydicom.dcmread(out_path)
             assert ds.Modality == mod
             assert ds.SOPClassUID == expected_sop
-
-

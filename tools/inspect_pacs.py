@@ -1,19 +1,21 @@
 """Công cụ kiểm tra trực tiếp file DICOM đã sinh ra và gửi thử C-ECHO / C-STORE tới PACS Server."""
 import os
 import sys
+
 import pydicom
-from pydicom.uid import generate_uid
 
 sys.stdout.reconfigure(encoding='utf-8')
 
 import os as _os
 import sys as _sys
+
 # Công cụ nằm trong tools/: cho phép import các module lõi ở thư mục gốc
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 from dicom_builder import build_dicom_from_file
 from dicom_sender import DicomSender
 from utils import load_config
+
 
 def main():
     print("=" * 60)
@@ -74,6 +76,7 @@ def main():
         print("[OK] [C-STORE PACS] Gui C-STORE thanh cong 100%! Status code: 0x0000 (Success)")
     else:
         print(f"[FAIL] [C-STORE PACS] Loi gui C-STORE: {send_err}")
+
 
 if __name__ == '__main__':
     main()

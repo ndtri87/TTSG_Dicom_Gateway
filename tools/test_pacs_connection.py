@@ -1,13 +1,13 @@
 """Kiểm tra nhanh kết nối C-ECHO tới PACS Server theo cấu hình trong
 config.yaml, dùng trước khi chạy service thật để chắc chắn IP/Port/AE Title
 và tường lửa mạng đã đúng."""
+import os as _os
 import sys
+import sys as _sys
 
 from pynetdicom import AE
 from pynetdicom.sop_class import Verification
 
-import os as _os
-import sys as _sys
 # Công cụ nằm trong tools/: cho phép import các module lõi ở thư mục gốc
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 

@@ -188,6 +188,3 @@ class DicomSender:
                     f"[StorageCommitment] PACS TỪ CHỐI yêu cầu N-ACTION (status=0x{status_code:04X}) "
                     f"cho SOPInstanceUID={sop_instance_uid}"
                 )
-
-    def close(self):
-        pass

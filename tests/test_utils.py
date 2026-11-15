@@ -258,6 +258,3 @@ def test_stations_crud():
         ok = delete_station(config, cfg_path, 'CT_01')
         assert ok is True
         assert get_station_by_id(config, 'CT_01') is None
-
-
-

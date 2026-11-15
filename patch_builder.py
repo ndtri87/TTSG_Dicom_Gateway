@@ -4,9 +4,9 @@ Dành cho Nhà Phát Triển tạo file .pkg có chữ ký số RSA 2048-bit đ�
 import argparse
 import base64
 import hashlib
+import io
 import json
 import os
-import sys
 import zipfile
 from datetime import datetime
 
@@ -121,8 +121,9 @@ def create_patch_package(
 
 def verify_and_apply_patch(pkg_source, target_app_dir: str, public_key_pem: str = None) -> dict:
     """Xác thực chữ ký số RSA và áp dụng bản vá .pkg an toàn."""
-    from license_manager import DEFAULT_PUBLIC_KEY_PEM
     from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+    from license_manager import DEFAULT_PUBLIC_KEY_PEM
 
     pub_key_pem = public_key_pem or DEFAULT_PUBLIC_KEY_PEM
     target_app_dir = os.path.abspath(target_app_dir)
@@ -131,14 +132,11 @@ def verify_and_apply_patch(pkg_source, target_app_dir: str, public_key_pem: str 
         if isinstance(pkg_source, (str, os.PathLike)) and os.path.exists(str(pkg_source)):
             zf = zipfile.ZipFile(pkg_source, 'r')
         elif isinstance(pkg_source, (bytes, bytearray)):
-            import io
             zf = zipfile.ZipFile(io.BytesIO(pkg_source), 'r')
         elif hasattr(pkg_source, 'read'):
-            import io
             content = pkg_source.read()
             zf = zipfile.ZipFile(io.BytesIO(content), 'r')
         else:
-            import io
             zf = zipfile.ZipFile(io.BytesIO(pkg_source), 'r')
     except Exception as e:
         return {'success': False, 'message': f'File bản vá không đúng định dạng nén ZIP/PKG: {e}'}
@@ -227,7 +225,6 @@ def _write_replacing_locked(dest_path: str, content: bytes) -> bool:
         return True
 
 
-
 def main():
     parser = argparse.ArgumentParser(description="TTSG DICOM Gateway - Commercial Patch Package Builder")
     parser.add_argument('--version', required=True, help="So hieu phien ban (VD: '2.1.0')")
@@ -253,10 +250,10 @@ def main():
     )
 
     pkg_size_mb = os.path.getsize(pkg_path) / (1024 * 1024)
-    print(f"\n[OK] DA TAO FILE BAN VA NANG CAP (.PKG) THANH CONG!")
+    print("\n[OK] DA TAO FILE BAN VA NANG CAP (.PKG) THANH CONG!")
     print(f"[*] File:        {os.path.abspath(pkg_path)}")
     print(f"[*] Dung luong:  {pkg_size_mb:.2f} MB")
-    print(f"[*] Chu ky RSA:  RSA 2048-bit Verified")
+    print("[*] Chu ky RSA:  RSA 2048-bit Verified")
     print("=" * 70)
 
 

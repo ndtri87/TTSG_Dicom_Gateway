@@ -1,6 +1,9 @@
 """Chuyển đổi ảnh (.png/.jpg) và tài liệu (.pdf) sang chuẩn DICOM,
 gán metadata bắt buộc và sinh UID định danh duy nhất."""
+import hashlib
 import os
+import re
+from datetime import datetime
 
 from PIL import Image
 from pydicom.dataset import FileDataset, FileMetaDataset
@@ -34,9 +37,6 @@ def _new_file_meta(sop_class_uid, sop_instance_uid):
 
 
 def _apply_common_metadata(ds, metadata, sop_class_uid, sop_instance_uid, study_uid, series_uid):
-    import re
-    from datetime import datetime
-
     ds.SpecificCharacterSet = metadata.get('specific_character_set', 'ISO_IR 192')
     ds.SOPClassUID = sop_class_uid
     ds.SOPInstanceUID = sop_instance_uid
@@ -99,7 +99,6 @@ def _apply_common_metadata(ds, metadata, sop_class_uid, sop_instance_uid, study_
 
 
 def generate_deterministic_uid(entropy_str, prefix='1.2.826.0.1.3680043.8.498.'):
-    import hashlib
     clean_entropy = str(entropy_str).strip()
     if not clean_entropy or clean_entropy == 'UNKNOWN':
         return generate_uid()

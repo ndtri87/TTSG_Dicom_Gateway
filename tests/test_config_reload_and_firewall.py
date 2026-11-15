@@ -1,6 +1,5 @@
 """Đổi cấu hình -> báo/khởi động lại service; firewall mở đúng port trong config.yaml."""
 import copy
-import os
 from unittest.mock import MagicMock, patch
 
 import yaml
@@ -101,6 +100,7 @@ def test_service_restart_scheduled_only_for_installed_build():
 
 def test_invalid_ports_rejected(tmp_path):
     import pytest
+
     from utils import ConfigError, _validate_config
     cfg = _base_config(tmp_path)
     _validate_config(cfg)

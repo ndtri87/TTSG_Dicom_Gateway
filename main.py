@@ -19,11 +19,14 @@ from datetime import datetime, timedelta
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
+import web_server
 from dicom_builder import DicomBuildError, build_dicom_from_file
 from dicom_sender import DicomSender
-from retry_worker import RetryWorker
+from his_client import HisClient
 from hl7_push_store import Hl7PushStore
+from license_manager import LicenseManager
 from pacs_hl7_service import Hl7PushService, Hl7PushWorker
+from retry_worker import RetryWorker
 from secret_store import data_dir_for, decrypt_secret, protect_config_secrets
 from storage_commitment_listener import StorageCommitmentListener
 from utils import (
@@ -42,8 +45,6 @@ from utils import (
     setup_logging,
     wait_for_stable_file,
 )
-import web_server
-from his_client import HisClient
 from web_server import start_web_server_thread
 from worklist_client import WorklistClient
 
@@ -293,7 +294,6 @@ def main():
         logger.info(f"Tra cứu metadata qua RIS Worklist: {config['ris']['ip']}:{config['ris']['port']}")
 
     # Khởi tạo License Manager
-    from license_manager import LicenseManager
     lic_path = os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), 'data', 'license.key')
     license_manager = LicenseManager(license_path=lic_path)
     lic_summary = license_manager.get_summary()

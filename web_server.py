@@ -3,18 +3,55 @@
 Cung cấp giao diện Web và REST API quản lý cấu hình, kiểm tra kết nối C-ECHO PACS/RIS,
 xem thống kê, nhật ký log thời gian thực và theo dõi hoạt động của hệ thống.
 """
+import ftplib
 import os
+import sys
 import threading
 import time
 from collections import deque
 from datetime import timedelta
 from functools import wraps
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for, send_file
 
+from flask import (
+    Flask,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
+from pydicom.uid import generate_uid
+
+import patch_builder
 from dicom_builder import DicomBuildError, build_dicom_from_file
 from dicom_sender import DicomSender
+from his_client import (
+    COMMON_MODALITIES,
+    DEFAULT_MODALITY_MAP,
+    SUGGESTED_MODALITY_MAP,
+    HisClient,
+    HisError,
+    HisInputError,
+)
+from hl7_builder import parse_segments
+from hl7_push_store import STATUSES as HL7_PUSH_STATUSES
+from hl7_push_store import Hl7PushStore
+from license_manager import LicenseManager
+from pacs_hl7_service import Hl7PushError, Hl7PushService
+from secret_store import (
+    MASK,
+    SecretError,
+    data_dir_for,
+    decrypt_secret,
+    masked_config,
+    protect_config_secrets,
+    restore_masked_secrets,
+)
 from utils import (
     CONFIG_LOCK,
+    MIN_PASSWORD_LENGTH,
     ConfigError,
     authenticate_user,
     config_changes_require_restart,
@@ -24,45 +61,21 @@ from utils import (
     extract_metadata_from_filename,
     generate_station_api_key,
     get_auth_config,
+    get_or_create_secret_key,
     get_station_by_api_key,
-    MIN_PASSWORD_LENGTH,
-    remove_initial_admin_password_file,
     get_station_by_id,
-    get_stations_config,
     get_system_stats,
     get_user_by_username,
     get_watch_folders_list,
     list_stations,
     list_users,
-    load_config,
     move_to_folder,
+    remove_initial_admin_password_file,
     save_config,
     test_ris_connection,
     update_user_password,
     upsert_station,
     upsert_user,
-    get_or_create_secret_key,
-)
-import sys
-from his_client import (
-    COMMON_MODALITIES,
-    DEFAULT_MODALITY_MAP,
-    SUGGESTED_MODALITY_MAP,
-    HisClient,
-    HisError,
-    HisInputError,
-)
-from license_manager import LicenseManager
-from pacs_hl7_service import Hl7PushError, Hl7PushService
-from hl7_push_store import STATUSES as HL7_PUSH_STATUSES, Hl7PushStore
-from secret_store import (
-    MASK,
-    SecretError,
-    data_dir_for,
-    decrypt_secret,
-    masked_config,
-    protect_config_secrets,
-    restore_masked_secrets,
 )
 from worklist_client import WorklistClient
 
@@ -143,6 +156,17 @@ auth_rate_limiter = AuthRateLimiter(max_attempts=5, lockout_seconds=300)
 STATION_KEY_HEADER = 'X-Station-Key'
 
 
+# Khi tắt đăng nhập (auth.enabled: false — chỉ dùng nội bộ / thử nghiệm): mọi request là quản trị viên
+NO_AUTH_USER = {
+    'username': 'admin',
+    'full_name': 'Quản trị viên (không đăng nhập)',
+    'department': 'Công nghệ thông tin',
+    'role': 'ADMIN',
+    'allowed_modalities': ['*'],
+    'is_station': False,
+}
+
+
 def _data_dir():
     """Thư mục data/ của bản cài (cạnh config.yaml)."""
     base = os.path.dirname(os.path.abspath(config_path)) if config_path else '.'
@@ -171,21 +195,13 @@ def init_web_app(config, cfg_path, retry_worker=None, logger=None, app_start_tim
     app.permanent_session_lifetime = timedelta(days=lifetime_days)
 
 
-
 def get_current_user():
     """Lấy thông tin người dùng hiện tại từ session (hỗ trợ User login và Station login)."""
     if not app_config:
         return None
     auth_cfg = get_auth_config(app_config)
     if not auth_cfg.get('enabled', True):
-        return {
-            'username': 'trind',
-            'full_name': 'Nguyễn Đình Trí (No Auth)',
-            'department': 'Công nghệ thông tin',
-            'role': 'ADMIN',
-            'allowed_modalities': ['*'],
-            'is_station': False,
-        }
+        return dict(NO_AUTH_USER)
 
     # 0. Client Agent máy trạm: xác thực bằng mã kết nối của trạm (header X-Station-Key)
     station_key = request.headers.get(STATION_KEY_HEADER)
@@ -481,7 +497,6 @@ def api_auth_logout():
 @app.route('/api/license/status', methods=['GET'])
 def api_license_status():
     if not license_manager_ref:
-        from license_manager import LicenseManager
         return jsonify({'success': True, 'license': LicenseManager().get_summary()})
     return jsonify({'success': True, 'license': license_manager_ref.get_summary()})
 
@@ -530,15 +545,13 @@ def api_system_update_patch():
     if not patch_file.filename or not patch_file.filename.lower().endswith('.pkg'):
         return jsonify({'success': False, 'message': 'File cập nhật phải có định dạng .pkg'}), 400
 
-    from patch_builder import verify_and_apply_patch
-
     if getattr(sys, 'frozen', False):
         app_dir = os.path.dirname(sys.executable)
     else:
         app_dir = os.path.dirname(os.path.abspath(__file__))
 
     patch_bytes = patch_file.read()
-    res = verify_and_apply_patch(patch_bytes, app_dir)
+    res = patch_builder.verify_and_apply_patch(patch_bytes, app_dir)
     if res.get('success'):
         if logger_ref:
             logger_ref.info(f"Hệ thống đã được cập nhật thành công lên bản v{res.get('version')} ({res.get('updated_files_count')} tệp)")
@@ -549,24 +562,11 @@ def api_system_update_patch():
     return jsonify(res), 400
 
 
-
-
 @app.route('/api/auth/me', methods=['GET'])
 def api_auth_me():
     auth_cfg = get_auth_config(app_config) if app_config else {}
     if not auth_cfg.get('enabled', True):
-        return jsonify({
-            'success': True,
-            'auth_enabled': False,
-            'user': {
-                'username': 'trind',
-                'full_name': 'Nguyễn Đình Trí',
-                'department': 'Công nghệ thông tin',
-                'role': 'ADMIN',
-                'allowed_modalities': ['*'],
-                'is_station': False,
-            }
-        })
+        return jsonify({'success': True, 'auth_enabled': False, 'user': dict(NO_AUTH_USER)})
     user = get_current_user()
     if not user:
         return jsonify({'success': False, 'message': 'Chưa đăng nhập', 'code': 'UNAUTHORIZED'}), 401
@@ -1098,8 +1098,6 @@ def _his_enabled():
     return bool(((app_config or {}).get('his') or {}).get('enabled'))
 
 
-
-
 def _his_disabled_response():
     return jsonify({'success': False, 'code': 'HIS_DISABLED',
                     'message': 'Tích hợp HIS đang tắt (his.enabled trong config.yaml)'})
@@ -1266,8 +1264,6 @@ def api_his_modality_map():
 def api_pacs_hl7_test():
     """Kiểm tra FTP PACS: đăng nhập + mở thư mục nhận HL7. KHÔNG upload file nào
     (mỗi file HL7 đặt vào thư mục này sẽ tạo chỉ định thật trên PACS)."""
-    import ftplib
-
     cfg = dict((app_config or {}).get('pacs_hl7') or {})
     if request.is_json and isinstance(request.json, dict):
         incoming = dict(request.json)
@@ -1430,7 +1426,6 @@ def api_his_push_file(push_id):
         return jsonify({'success': False, 'message': 'File HL7 lưu trữ không còn trên máy chủ'}), 404
     except Exception as exc:
         return _push_error_response(exc)
-    from hl7_builder import parse_segments
     row.pop('archive_path', None)
     return jsonify({'success': True, 'item': row, 'segments': parse_segments(raw)})
 
@@ -1527,7 +1522,6 @@ def api_upload_manual():
     attachment_counter = 2
 
     # Sinh StudyInstanceUID và SeriesInstanceUID chung cho toàn bộ batch file trong 1 lần đẩy
-    from pydicom.uid import generate_uid
     batch_study_uid = form_study_instance_uid or generate_uid()
     batch_attachment_series_uid = generate_uid()
 
@@ -1742,4 +1736,3 @@ def start_web_server_thread(config, cfg_path, retry_worker=None, logger=None, ap
     )
     t.start()
     return t
-

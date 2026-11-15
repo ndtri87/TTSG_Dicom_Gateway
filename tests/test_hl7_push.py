@@ -1,12 +1,10 @@
 """Giai đoạn 2-4: dựng HL7 ORM, cấp MSH-10, đẩy FTP (máy chủ FTP giả pyftpdlib), đối chiếu PACS, API."""
 import os
 import threading
-import time
 from datetime import datetime
 
 import pytest
 
-import hl7_builder
 from hl7_builder import build_orm, build_orm_segments, clean_field, format_birth_date, hl7_file_name, unaccent
 from hl7_push_store import Hl7PushStore
 from pacs_hl7_service import Hl7PushError, Hl7PushService, extract_pacs_error

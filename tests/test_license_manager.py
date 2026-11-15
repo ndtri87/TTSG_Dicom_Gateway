@@ -169,4 +169,3 @@ def test_license_demo_expired_after_30_days():
         assert summary['status'] == 'EXPIRED'
         assert summary['is_valid'] is False
         assert summary['days_remaining'] == 0
-

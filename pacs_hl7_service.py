@@ -10,9 +10,11 @@ An toàn:
 - Một chỉ định đang chờ gửi lại (QUEUED) không được đẩy thêm lần nữa (tránh trùng).
 """
 import ftplib
+import io
 import os
 import posixpath
 import threading
+import time
 from datetime import datetime, timedelta
 
 from hl7_builder import build_orm, hl7_file_name, parse_segments
@@ -71,7 +73,6 @@ class PacsFtp:
 
     def upload(self, folder: str, name: str, data: bytes):
         """Đặt file vào thư mục nhận. ftp_atomic_rename: ghi <name>.tmp rồi đổi tên (PACS không đọc file dở)."""
-        import io
         ftp = self._conn()
         target = posixpath.join(folder or '/', name)
         if self.cfg.get('ftp_atomic_rename'):
@@ -378,7 +379,6 @@ class Hl7PushWorker(threading.Thread):
         self._stop_event.set()
 
     def run(self):
-        import time
         while not self._stop_event.wait(self.tick_sec):
             cfg = self.service.cfg()
             if not cfg.get('enabled'):
