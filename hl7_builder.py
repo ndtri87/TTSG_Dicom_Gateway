@@ -29,10 +29,20 @@ _SPACES = re.compile(r' {2,}')
 
 
 def unaccent(text) -> str:
-    """Bỏ dấu tiếng Việt (tương đương dbo.ChangeVietnameseWord của HIS)."""
+    """Bỏ dấu tiếng Việt (tương đương dbo.ChangeVietnameseWord của HIS).
+
+    Xử lý cả Unicode dựng sẵn lẫn Unicode tổ hợp (dấu rời U+0300..U+0323 — gõ Unikey
+    "Unicode tổ hợp"); hàm của HIS bỏ sót dạng tổ hợp nên cột TenKhongDau vẫn còn dấu.
+    """
     s = str(text or '').replace('Đ', 'D').replace('đ', 'd')
     s = ''.join(ch for ch in unicodedata.normalize('NFD', s) if unicodedata.category(ch) != 'Mn')
     return unicodedata.normalize('NFC', s)
+
+
+def to_ascii(text) -> str:
+    """Bỏ dấu rồi loại mọi ký tự ngoài ASCII còn sót: máy chụp đọc PID-5 theo Latin-1,
+    một byte UTF-8 lọt vào là tên bệnh nhân sai (vd 'THAÌ\\x89O') và máy từ chối ca chụp."""
+    return unaccent(text).encode('ascii', 'ignore').decode('ascii')
 
 
 def clean_field(text) -> str:
@@ -69,8 +79,10 @@ def hl7_file_name(clsyeucau_id, now: datetime, order_control: str) -> str:
 
 
 def _ascii(primary, fallback) -> str:
-    """Ưu tiên cột 'TenKhongDau' của HIS, nếu trống thì tự bỏ dấu từ tên gốc."""
-    return clean_field(primary) or clean_field(unaccent(fallback))
+    """Ưu tiên cột 'TenKhongDau' của HIS, nếu trống thì tự bỏ dấu từ tên gốc.
+
+    Cột 'TenKhongDau' không đáng tin (có thể còn dấu tổ hợp) nên vẫn ép ASCII lần nữa."""
+    return clean_field(to_ascii(primary)) or clean_field(to_ascii(fallback))
 
 
 def build_orm_segments(order: dict, message_id, now: datetime = None, order_control: str = 'NW',
@@ -86,10 +98,10 @@ def build_orm_segments(order: dict, message_id, now: datetime = None, order_cont
     t_now = format_ts(now)
 
     name = _ascii(order.get('patient_name_ascii'), order.get('patient_name')).upper()
-    address = clean_field(unaccent(order.get('address')))[:63]
+    address = clean_field(to_ascii(order.get('address')))[:63]
     location = _ascii(order.get('requesting_location_ascii'), order.get('requesting_location'))
-    doc_code = clean_field(order.get('doctor_code'))
-    doc_name = clean_field(order.get('doctor_name_ascii'))
+    doc_code = clean_field(to_ascii(order.get('doctor_code')))
+    doc_name = clean_field(to_ascii(order.get('doctor_name_ascii')))
     doctor = f'{doc_code}^{doc_name}' if doc_code and doc_name else ''
     service = _ascii(order.get('service_name_ascii'), order.get('service_name'))
     usi = ('^^^' + clean_field(order.get('service_code')) + '^' + service)[:63]

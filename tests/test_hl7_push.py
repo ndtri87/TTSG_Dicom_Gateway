@@ -70,6 +70,21 @@ def test_text_fields_cannot_break_segments():
     assert pid[5] == 'LE VAN DUC' and pid[11] == 'A B C'
 
 
+def test_his_ascii_column_with_combining_marks_is_forced_ascii():
+    # HIS TenKhongDau còn dấu tổ hợp (vd 'THA' + dấu hỏi rời U+0309)
+    # -> máy MRI đọc thành 'THAÌ\x89O' và từ chối ca chụp
+    order = his_order(patient_name_ascii='TRAN THI THẢO', patient_name='TRẦN THỊ THẢO',
+                      requesting_location_ascii='PK01 - Nội tổng quát',
+                      doctor_code='NV01', doctor_name_ascii='Nguyễn Văn A',
+                      service_name_ascii='Chụp MRI', address='1 Trường Sa')
+    raw = build_orm(order, 1, datetime(2026, 1, 1, 8, 0, 0), 'XO')
+    header = raw.split(b'OBR|')[0]
+    assert header.isascii()
+    pid = raw.decode('ascii', 'ignore').split('\r')[2].split('|')
+    assert pid[5] == 'TRAN THI THAO' and pid[11] == '1 Truong Sa'
+    assert raw.decode().split('\r')[3].split('|')[8] == 'NV01^Nguyen Van A'
+
+
 def test_doctor_only_when_code_and_name():
     segs = build_orm_segments(his_order(doctor_code='NV01', doctor_name_ascii='Nguyen Van A'), 1, datetime.now())
     assert segs[3].split('|')[8] == 'NV01^Nguyen Van A'
