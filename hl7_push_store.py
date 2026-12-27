@@ -172,6 +172,7 @@ class Hl7PushStore:
                     'last_id': r['id'], 'status': r['status'], 'order_control': r['order_control'],
                     'message_id': r['message_id'], 'sent_at': r['sent_at'] or r['created_at'],
                     'sent_by': r['sent_by'], 'error': r['pacs_error'] or r['last_error'] or '',
+                    'modality': r['modality'] or '', 'ack_at': r['ack_at'] or '',
                 })
         return result
 

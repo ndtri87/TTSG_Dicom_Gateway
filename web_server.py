@@ -5,12 +5,14 @@ xem thống kê, nhật ký log thời gian thực và theo dõi hoạt động 
 """
 import ftplib
 import os
+import re
 import sys
 import threading
 import time
 from collections import deque
 from datetime import timedelta
 from functools import wraps
+from urllib.parse import unquote
 
 from flask import (
     Flask,
@@ -1315,10 +1317,21 @@ def _push_service():
     return push_service_ref
 
 
+ACTOR_HEADER = 'X-Actor'
+_ACTOR_BAD = re.compile(r'[\x00-\x1f\x7f]+')
+
+
 def _actor_label():
     user = get_current_user() or {}
     name = user.get('full_name') or user.get('username') or 'không rõ'
-    return f"{user.get('username', '')} ({name})" if user.get('username') and user.get('username') != name else name
+    label = f"{user.get('username', '')} ({name})" if user.get('username') and user.get('username') != name else name
+    # Ứng dụng tích hợp (vd Bàn CLS của ERP) gọi bằng mã kết nối trạm: ghi kèm người bấm thật do ứng dụng báo
+    # (header X-Actor mã hóa phần trăm UTF-8 vì header HTTP chỉ ASCII; chỉ nhận khi xác thực bằng X-Station-Key; lọc ký tự điều khiển, tối đa 80 ký tự)
+    if user.get('is_agent'):
+        actor = _ACTOR_BAD.sub(' ', unquote(request.headers.get(ACTOR_HEADER, '') or '')).strip()[:80]
+        if actor:
+            label = f"{label} - {actor}"
+    return label
 
 
 def _push_error_response(exc: Exception):
@@ -1413,6 +1426,25 @@ def _scoped_push_row(push_id):
     if not row or (scope is not None and (row.get('modality') or '') not in scope):
         raise Hl7PushError('Không tìm thấy lần đẩy', 'NOT_FOUND')
     return row
+
+
+@app.route('/api/his/push-status', methods=['GET'])
+@login_required
+def api_his_push_status():
+    """Trạng thái lần đẩy gần nhất theo danh sách chỉ định (ids=1,2,3; tối đa 500) - cho ứng dụng tích hợp (Bàn CLS ERP).
+
+    Chỉ trả chỉ định có lần đẩy thuộc phạm vi modality của người gọi; không trả đường dẫn lưu trữ."""
+    raw = [x.strip() for x in (request.args.get('ids', '') or '').split(',') if x.strip()]
+    if len(raw) > 500 or any(not x.isdigit() for x in raw):
+        return jsonify({'success': False, 'message': 'ids phải là danh sách mã chỉ định (số), tối đa 500'}), 400
+    service = _push_service()
+    scope = _user_modality_scope()
+    items = {}
+    for cid, info in service.store.summary_for_orders([int(x) for x in raw]).items():
+        if scope is not None and (info.get('modality') or '') not in scope:
+            continue
+        items[str(cid)] = info
+    return jsonify({'success': True, 'items': items, 'push_enabled': service.enabled(), 'his_enabled': _his_enabled()})
 
 
 @app.route('/api/his/push-log/<int:push_id>/file', methods=['GET'])

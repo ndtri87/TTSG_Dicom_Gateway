@@ -168,3 +168,21 @@ Bộ lọc (Từ/Đến ngày, Khoa, Nhóm DV, Trạng thái, tìm kiếm), bả
 1. Cài bản vá `v2.2.0` lên server Gateway `192.168.0.3` (qua trang Bản quyền → Cập nhật, hoặc `service_install.bat` nếu cài mới). Sau khi cài: nhập mật khẩu HIS/FTP trong Thiết lập (sẽ tự mã hoá `enc:` bằng khoá của máy đó — **không chép `data/.config_key` từ máy dev**), đặt `message_id_start ≥ 900000101`, bật `his.enabled` / `pacs_hl7.enabled`.
 2. Chạy song song 1 tuần với HIS/DataCollector; theo dõi Nhật ký HL7 (PACS_OK / PACS_ERROR).
 3. (Tuỳ chọn) xác minh PACS bỏ qua file `.tmp` trước khi bật `ftp_atomic_rename`.
+
+---
+
+## 6. Ứng dụng tích hợp: Bàn CLS của ERP dùng lại "Chuyển PACS" (28/12/2026)
+
+Người dùng chốt (repo ERP, HDSH/25c mục 3.3.3, Q29): ERP **dùng lại** chức năng đẩy HL7 của Gateway, phần lõi vẫn chạy ở đây.
+ERP gọi từ máy chủ bằng **mã kết nối trạm** (`X-Station-Key`) - Quản trị tạo trạm `ERP` ở Cài đặt > Nơi thực hiện, modality = tất cả
+CĐHA (hoặc `*`), sinh mã rồi dán vào ERP (*Cận lâm sàng > Cấu hình > Nối DICOM Gateway*).
+
+| Thay đổi | Chi tiết |
+|---|---|
+| Header `X-Actor` | Chỉ nhận khi xác thực bằng `X-Station-Key`; giá trị mã hóa phần trăm UTF-8 (header HTTP chỉ ASCII), lọc ký tự điều khiển, tối đa 80 ký tự. `sent_by` = `agent_erp (Client Agent - <tên trạm>) - <người bấm>`. Đăng nhập thường bỏ qua header. |
+| `GET /api/his/push-status?ids=1,2,3` | Trạng thái lần đẩy gần nhất theo danh sách chỉ định (tối đa 500, chỉ số), lọc theo phạm vi modality của người gọi; trả `push_enabled`, `his_enabled`; không trả đường dẫn lưu trữ. |
+| `summary_for_orders` | Thêm `modality`, `ack_at`. |
+
+ERP gửi `POST /api/his/push {ids, order_control: 'AUTO'}` (thủ công: KTV bấm; tự động: cron mỗi phút với ca đã được phép thực hiện,
+chưa có kết quả, HIS chưa chuyển). Bài thử: `tests/test_hl7_push.py::test_api_erp_station_*`, `test_api_push_status_*`
+(cần `pyftpdlib` trong `.venv`). **Cần build + cài bản vá lên `192.168.0.3` trước khi ERP bật.**

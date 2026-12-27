@@ -4,6 +4,7 @@ import threading
 from datetime import datetime
 
 import pytest
+from urllib.parse import quote
 
 from hl7_builder import build_orm, build_orm_segments, clean_field, format_birth_date, hl7_file_name, unaccent
 from hl7_push_store import Hl7PushStore
@@ -370,3 +371,44 @@ def test_api_push_validation_and_scope(web_push):
     assert client.get('/api/his/hl7-preview?id=3238740').status_code == 403
     items = client.get('/api/his/push-log').get_json()['items']
     assert [i['modality'] for i in items] == ['US']
+
+
+# ---------------------------------------------------------------- ứng dụng tích hợp (Bàn CLS ERP) - 28/12/2026
+def _erp_station(web_server, modalities):
+    """Trạm 'ERP' có mã kết nối (như Quản trị tạo ở Cài đặt > Nơi thực hiện) -> header X-Station-Key."""
+    web_server.app_config['stations'] = [{'id': 'ERP', 'name': 'ERP Bàn CLS', 'department': 'CĐHA',
+                                          'allowed_modalities': modalities, 'api_key': 'ttsg_' + 'e' * 32}]
+    return {'X-Station-Key': 'ttsg_' + 'e' * 32}
+
+
+def test_api_erp_station_push_with_actor_and_status(web_push):
+    client, root, web_server = web_push
+    hdr = _erp_station(web_server, ['*'])
+    # X-Actor không có tác dụng khi đăng nhập thường (chỉ nhận với mã kết nối trạm)
+    r = client.post('/api/his/push', json={'ids': [3238740]},
+                    headers=dict(hdr, **{'X-Actor': quote('BS Nguyễn Văn A (bs.a)\r\nchèn dòng')})).get_json()
+    assert r['success'], r
+    log = client.get('/api/his/push-log', headers=hdr).get_json()['items']
+    assert log[0]['sent_by'] == 'agent_erp (Client Agent - ERP Bàn CLS) - BS Nguyễn Văn A (bs.a) chèn dòng'
+    st = client.get('/api/his/push-status?ids=3238740,3238741', headers=hdr).get_json()
+    assert st['success'] and st['push_enabled'] and list(st['items']) == ['3238740']
+    it = st['items']['3238740']
+    assert it['status'] == 'SENT' and it['delivered'] and it['order_control'] == 'NW' and it['modality'] == 'CR'
+    assert 'archive_path' not in it
+    # gửi lại cùng chỉ định -> XO (PACS cập nhật ca, không tạo ca mới)
+    r = client.post('/api/his/push', json={'ids': [3238740]}, headers=hdr).get_json()
+    assert r['results'][0]['order_control'] == 'XO'
+    assert client.get('/api/his/push-status?ids=3238740', headers=hdr).get_json()['items']['3238740']['count'] == 2
+
+
+def test_api_push_status_validation_scope_and_auth(web_push):
+    client, root, web_server = web_push
+    assert client.get('/api/his/push-status?ids=1').status_code == 401
+    assert client.get('/api/his/push-status?ids=1', headers={'X-Station-Key': 'ttsg_' + 'x' * 32}).status_code == 401
+    hdr = _erp_station(web_server, ['US'])
+    assert client.get('/api/his/push-status?ids=1;drop', headers=hdr).status_code == 400
+    assert client.get('/api/his/push-status?ids=' + ','.join(['1'] * 501), headers=hdr).status_code == 400
+    client.post('/api/his/push', json={'ids': [3238740, 3238741]}, headers=hdr)  # CR ngoài phạm vi, US được
+    items = client.get('/api/his/push-status?ids=3238740,3238741', headers=hdr).get_json()['items']
+    assert list(items) == ['3238741']
+    assert client.get('/api/his/push-status?ids=', headers=hdr).get_json()['items'] == {}
