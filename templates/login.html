@@ -8,28 +8,102 @@
     <script>try { const t = localStorage.getItem('ttsg_theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
     <link rel="stylesheet" href="/static/ui/odoo.css">
     <style>
-        body { display: flex; align-items: flex-start; justify-content: center; min-height: 100vh; padding: 56px 16px 32px;
-            background: linear-gradient(170deg, var(--o-brand-soft) 0%, var(--o-bg) 50%); }
-        .login { width: 100%; max-width: 400px; }
-        .login-card { background: var(--o-surface); border: 1px solid var(--o-border); border-radius: var(--o-radius-lg); box-shadow: var(--o-shadow); padding: 28px 28px 22px; }
-        .login-brand { text-align: center; margin-bottom: 22px; }
-        .login-brand img { height: 56px; width: auto; background: #fff; border-radius: 8px; padding: 4px 10px; }
-        .login-brand h1 { font-size: 17px; margin-top: 12px; }
-        .login-brand p { font-size: 13px; color: var(--o-muted); }
-        .login .o-btn-group { display: flex; margin-bottom: 18px; }
-        .login .o-btn-group .o-btn { flex: 1; }
-        .field { margin-bottom: 14px; }
-        .field label { display: block; font-weight: 600; color: var(--o-text-strong); margin-bottom: 4px; font-size: 13.5px; }
+        /* Trang đăng nhập theo mẫu trang đăng nhập ERP (hospital_emr/static/src/scss/emr_login.scss):
+           nửa trái thương hiệu (dải xanh logo TMMC), nửa phải thẻ đăng nhập. */
+        :root { --lg-navy: #0b3f7a; --lg-blue: #1059a5; --lg-mid: #2890cd; --lg-sky: #27bbee; --lg-red: #e12a2b; --lg-ink: #0f172a; --lg-muted: #64748b; }
+        body { min-height: 100vh; background: #f3f7fc; }
+        .lg { display: flex; min-height: 100vh; }
+
+        /* ---- nửa trái: thương hiệu ---- */
+        .lg-brand { position: relative; flex: 1 1 56%; overflow: hidden; color: #fff;
+            background: linear-gradient(140deg, var(--lg-navy) 0%, var(--lg-blue) 38%, var(--lg-mid) 72%, var(--lg-sky) 100%); }
+        .lg-brand-bg { position: absolute; inset: 0; pointer-events: none; opacity: .9;
+            background:
+                radial-gradient(circle at 85% 12%, rgba(255, 255, 255, .16) 0 140px, transparent 141px),
+                radial-gradient(circle at 8% 92%, rgba(255, 255, 255, .10) 0 210px, transparent 211px),
+                url("/static/brand/ttsg_watermark_512.png") no-repeat right -90px bottom -110px / 520px auto; }
+        .lg-brand-bg::after { content: ""; position: absolute; inset: 0;
+            background: linear-gradient(140deg, rgba(11, 63, 122, .55), rgba(16, 89, 165, .25) 60%, rgba(39, 187, 238, 0)); }
+        .lg-brand-inner { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; justify-content: space-between;
+            padding: 48px 56px 36px; max-width: 720px; }
+        .lg-logo-card { align-self: flex-start; background: #fff; border-radius: 18px; padding: 14px 18px; box-shadow: 0 12px 30px rgba(6, 30, 66, .25); }
+        .lg-logo-card img { display: block; height: 96px; width: auto; }
+        .lg-brand-text { margin: 40px 0; }
+        .lg-kicker { display: inline-block; font-size: 13px; letter-spacing: 1.6px; text-transform: uppercase; font-weight: 500;
+            padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .25); }
+        .lg-brand-text h1 { font-size: 44px; line-height: 1.12; font-weight: 700; margin: 18px 0 10px; letter-spacing: -.5px; color: #fff; }
+        .lg-slogan { font-size: 18px; font-style: italic; margin: 0 0 28px; opacity: .95; }
+        .lg-slogan::before { content: ""; display: inline-block; width: 28px; height: 3px; background: var(--lg-red); border-radius: 2px; vertical-align: middle; margin-right: 10px; }
+        .lg-points { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+        .lg-points li { display: flex; align-items: center; gap: 12px; font-size: 15px; }
+        .lg-points .ic { width: 34px; height: 34px; border-radius: 10px; display: inline-grid; place-items: center; background: rgba(255, 255, 255, .16); flex: 0 0 34px; }
+        .lg-brand-foot { display: flex; flex-wrap: wrap; gap: 8px 26px; font-size: 13px; opacity: .92; }
+        .lg-brand-foot .o-icon { margin-right: 6px; }
+
+        /* ---- nửa phải: đăng nhập ---- */
+        .lg-panel { flex: 1 1 44%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 24px 24px; background: var(--o-surface); }
+        .lg-card { width: 100%; max-width: 400px; }
+        .lg-card-head { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; padding-bottom: 20px; border-bottom: 1px solid var(--o-border-light); }
+        .lg-mark-tile { flex: 0 0 auto; display: inline-grid; place-items: center; width: 60px; height: 60px; border-radius: 16px; background: #f1f6fc; border: 1px solid #e2eaf4; }
+        .lg-mark-tile img { width: 44px; height: 44px; object-fit: contain; }
+        .lg-card-head h2 { font-size: 26px; line-height: 1.2; font-weight: 700; color: var(--o-text-strong); letter-spacing: -.01em; }
+        .lg-card-head p { margin-top: 4px; color: var(--o-muted); font-size: 14px; line-height: 1.4; }
+
+        .lg-tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 20px; border-radius: 12px; background: #f1f6fc; border: 1px solid #e2eaf4; }
+        .lg-tabs button { flex: 1; height: 36px; border: 0; border-radius: 9px; background: transparent; color: var(--lg-muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+        .lg-tabs button:hover { color: var(--lg-blue); }
+        .lg-tabs button.active { background: #fff; color: var(--lg-blue); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+
+        .field { margin-bottom: 18px; }
+        .field label { display: block; font-size: 13.5px; font-weight: 600; color: #334155; margin-bottom: 6px; }
         .field .hint { font-weight: 400; color: var(--o-muted); }
-        .pwd-wrap { position: relative; }
-        .pwd-wrap .o-input { padding-right: 38px; }
-        .pwd-wrap button { position: absolute; right: 2px; top: 2px; height: 28px; width: 32px; border: 0; background: transparent; color: var(--o-muted); cursor: pointer; border-radius: var(--o-radius); }
-        .pwd-wrap button:hover { color: var(--o-text-strong); }
-        .station-preview { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 10px 12px; margin: -4px 0 14px;
-            border-radius: var(--o-radius); background: var(--o-surface-2); font-size: 13px; }
-        .submit { width: 100%; height: 38px; font-size: 15px; margin-top: 4px; }
-        .login-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 16px; font-size: 13px; color: var(--o-muted); flex-wrap: wrap; }
-        #alert-msg { display: none; margin-bottom: 14px; }
+        .lg-input { position: relative; display: flex; align-items: center; border: 1.5px solid #d6dfea; border-radius: 12px; background: #f8fafc;
+            transition: border-color .15s, box-shadow .15s, background .15s; }
+        .lg-input > .o-icon { position: absolute; left: 14px; color: #94a3b8; pointer-events: none; }
+        .lg-input .o-input { flex: 1; min-width: 0; height: 46px; border: 0; background: transparent; padding: 0 14px 0 42px; font-size: 15px; color: var(--lg-ink); border-radius: 12px; }
+        .lg-input .o-input:focus { box-shadow: none; }
+        .lg-input:focus-within { border-color: var(--lg-mid); background: #fff; box-shadow: 0 0 0 4px rgba(40, 144, 205, .15); }
+        .lg-input:focus-within > .o-icon { color: var(--lg-mid); }
+        .lg-eye { border: 0; background: transparent; color: #94a3b8; padding: 0 14px; height: 44px; cursor: pointer; }
+        .lg-eye:hover { color: var(--lg-blue); }
+        .station-preview { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 10px 14px; margin: -6px 0 18px;
+            border-radius: 12px; background: #f1f6fc; font-size: 13px; }
+        .lg-remember { margin-bottom: 16px; color: #475569; }
+        .lg-submit { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 12px; padding: 0 18px; height: 50px; margin-top: 2px;
+            font: inherit; font-size: 16px; font-weight: 600; color: #fff; cursor: pointer;
+            background: linear-gradient(120deg, var(--lg-blue), var(--lg-mid) 60%, var(--lg-sky));
+            box-shadow: 0 10px 22px rgba(16, 89, 165, .28); transition: transform .12s, box-shadow .12s, filter .12s; }
+        .lg-submit .o-icon { transition: transform .12s; }
+        .lg-submit:hover { filter: brightness(1.05); box-shadow: 0 12px 26px rgba(16, 89, 165, .36); }
+        .lg-submit:hover .o-icon { transform: translateX(3px); }
+        .lg-submit:active { transform: translateY(1px); }
+        .lg-submit:disabled { opacity: .75; cursor: wait; }
+        #alert-msg { display: none; margin-bottom: 16px; border-radius: 10px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+        .lg-notice { display: flex; gap: 10px; margin-top: 24px; padding: 12px 14px; border-radius: 12px; background: #f1f6fc; color: #475569; font-size: 12.5px; line-height: 1.55; }
+        .lg-notice .o-icon { color: var(--lg-blue); margin-top: 2px; }
+        .lg-copy { display: flex; justify-content: center; gap: 6px 18px; flex-wrap: wrap; margin-top: 26px; font-size: 12px; color: #94a3b8; text-align: center; }
+        .lg-copy a { color: var(--o-muted); }
+
+        /* giao diện tối (người dùng tự chọn trong ứng dụng) */
+        :root[data-theme="dark"] body { background: var(--o-bg); }
+        :root[data-theme="dark"] .lg-tabs, :root[data-theme="dark"] .lg-mark-tile, :root[data-theme="dark"] .station-preview, :root[data-theme="dark"] .lg-notice { background: var(--o-surface-2); border-color: var(--o-border); color: var(--o-text); }
+        :root[data-theme="dark"] .lg-tabs button.active { background: var(--o-surface); color: var(--o-action); }
+        :root[data-theme="dark"] .lg-input, :root[data-theme="dark"] .lg-input:focus-within { background: var(--o-surface-2); border-color: var(--o-border); }
+        :root[data-theme="dark"] .lg-input .o-input { color: var(--o-text-strong); }
+        :root[data-theme="dark"] .field label { color: var(--o-text); }
+
+        @media (max-width: 991.98px) {
+            .lg { flex-direction: column; }
+            .lg-brand { flex: 0 0 auto; }
+            .lg-brand-inner { padding: 28px 24px; }
+            .lg-brand-text { margin: 22px 0 6px; }
+            .lg-brand-text h1 { font-size: 30px; }
+            .lg-slogan { margin-bottom: 6px; }
+            .lg-points, .lg-brand-foot { display: none; }
+            .lg-logo-card img { height: 64px; }
+            .lg-brand-bg { background-size: auto, auto, 300px auto; background-position: 85% 12%, 8% 92%, right -60px bottom -70px; }
+            .lg-panel { padding: 28px 18px; }
+        }
     </style>
 </head>
 <body>
@@ -37,53 +111,93 @@
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M21 2l-2 2m-1.5 1.5L16 7m-1.5 1.5L13 10m-3-1a5 5 0 1 0-7 7 5 5 0 0 0 7-7z"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><line x1="8" y1="6" x2="8.01" y2="6"/><line x1="12" y1="6" x2="12.01" y2="6"/><line x1="16" y1="6" x2="16.01" y2="6"/><line x1="8" y1="10" x2="8.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/></symbol>
+    <symbol id="i-transfer" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></symbol>
 </svg>
-<div class="login">
-    <div class="login-card">
-        <div class="login-brand">
-            <img src="/static/logo.png" alt="Logo BV Tâm Trí Sài Gòn">
-            <h1>Bệnh viện Đa khoa Tâm Trí Sài Gòn</h1>
-            <p>DICOM Gateway</p>
+<div class="lg">
+    <section class="lg-brand">
+        <div class="lg-brand-bg" aria-hidden="true"></div>
+        <div class="lg-brand-inner">
+            <div class="lg-logo-card"><img src="/static/logo.png" alt="Logo BV Tâm Trí Sài Gòn"></div>
+            <div class="lg-brand-text">
+                <div class="lg-kicker">Bệnh viện Đa khoa Tâm Trí Sài Gòn</div>
+                <h1>DICOM Gateway</h1>
+                <p class="lg-slogan">Tất cả cho sức khỏe bạn</p>
+                <ul class="lg-points">
+                    <li><span class="ic"><svg class="o-icon"><use href="#i-transfer"/></svg></span>Nhận chỉ định từ HIS, chuyển sang PACS theo chuẩn HL7</li>
+                    <li><span class="ic"><svg class="o-icon"><use href="#i-image"/></svg></span>Worklist RIS và tải kết quả DICOM lên PACS</li>
+                    <li><span class="ic"><svg class="o-icon"><use href="#i-shield"/></svg></span>Phân quyền theo nơi thực hiện, ghi nhật ký mọi thao tác</li>
+                </ul>
+            </div>
+            <div class="lg-brand-foot">
+                <span><svg class="o-icon"><use href="#i-phone"/></svg>Cấp cứu 24/7: <b>0901 696 115</b></span>
+                <span><svg class="o-icon"><use href="#i-pin"/></svg>171/3 Trường Chinh, P. Đông Hưng Thuận, TP. Hồ Chí Minh</span>
+            </div>
         </div>
-        <div class="o-btn-group" role="tablist">
-            <button type="button" class="o-btn active" id="tab-mode-station" onclick="switchLoginMode('station')">Nơi thực hiện</button>
-            <button type="button" class="o-btn" id="tab-mode-admin" onclick="switchLoginMode('admin')">Quản trị viên</button>
-        </div>
-        <div id="alert-msg" class="o-alert danger"><svg class="o-icon"><use href="#i-alert"/></svg><div id="alert-text"></div></div>
+    </section>
 
-        <form id="station-login-form" onsubmit="handleStationLogin(event)">
-            <div class="field">
-                <label for="station-select">Phòng / nơi thực hiện</label>
-                <select id="station-select" class="o-input" onchange="onStationChanged()" required><option value="">Đang tải…</option></select>
-            </div>
-            <div class="station-preview" id="station-preview-box" style="display:none">
-                <span id="preview-station-dept" class="o-muted"></span><span id="preview-station-modalities"></span>
-            </div>
-            <div class="field">
-                <label for="station-tech-name">Kỹ thuật viên / bác sĩ trực <span class="hint">(không bắt buộc)</span></label>
-                <input type="text" id="station-tech-name" class="o-input" placeholder="KTV Nguyễn Văn A" autocomplete="name">
-            </div>
-            <label class="o-check o-small" style="margin-bottom:14px"><input type="checkbox" id="remember-station" checked>Ghi nhớ phòng làm việc trên máy này</label>
-            <button type="submit" class="o-btn o-btn-primary submit" id="btn-station-submit">Vào làm việc</button>
-        </form>
-
-        <form id="admin-login-form" style="display:none" onsubmit="handleAdminLogin(event)">
-            <div class="field">
-                <label for="admin-username">Tên đăng nhập</label>
-                <input type="text" id="admin-username" class="o-input" required autocomplete="username">
-            </div>
-            <div class="field">
-                <label for="admin-password">Mật khẩu</label>
-                <div class="pwd-wrap">
-                    <input type="password" id="admin-password" class="o-input" required autocomplete="current-password">
-                    <button type="button" onclick="togglePasswordVisibility()" title="Hiện / ẩn mật khẩu"><svg class="o-icon" id="eye-icon"><use href="#i-eye"/></svg></button>
+    <section class="lg-panel">
+        <div class="lg-card">
+            <div class="lg-card-head">
+                <span class="lg-mark-tile"><img src="/static/brand/ttsg_icon_192.png" alt=""></span>
+                <div>
+                    <h2>Đăng nhập</h2>
+                    <p>DICOM Gateway · BVĐK Tâm Trí Sài Gòn</p>
                 </div>
             </div>
-            <label class="o-check o-small" style="margin-bottom:14px"><input type="checkbox" id="remember-admin" checked>Ghi nhớ đăng nhập (30 ngày)</label>
-            <button type="submit" class="o-btn o-btn-primary submit" id="btn-admin-submit">Đăng nhập</button>
-        </form>
-    </div>
-    <div class="login-foot"><a href="/docs" target="_blank">Tài liệu triển khai &amp; API</a><span>© 2026 TTSG Medical IT</span></div>
+            <div class="lg-tabs" role="tablist">
+                <button type="button" class="active" id="tab-mode-station" onclick="switchLoginMode('station')">Nơi thực hiện</button>
+                <button type="button" id="tab-mode-admin" onclick="switchLoginMode('admin')">Quản trị viên</button>
+            </div>
+            <div id="alert-msg" class="o-alert danger"><svg class="o-icon"><use href="#i-alert"/></svg><div id="alert-text"></div></div>
+
+            <form id="station-login-form" onsubmit="handleStationLogin(event)">
+                <div class="field">
+                    <label for="station-select">Phòng / nơi thực hiện</label>
+                    <div class="lg-input"><svg class="o-icon"><use href="#i-building"/></svg>
+                        <select id="station-select" class="o-input" onchange="onStationChanged()" required><option value="">Đang tải…</option></select></div>
+                </div>
+                <div class="station-preview" id="station-preview-box" style="display:none">
+                    <span id="preview-station-dept" class="o-muted"></span><span id="preview-station-modalities"></span>
+                </div>
+                <div class="field">
+                    <label for="station-tech-name">Kỹ thuật viên / bác sĩ trực <span class="hint">(không bắt buộc)</span></label>
+                    <div class="lg-input"><svg class="o-icon"><use href="#i-user"/></svg>
+                        <input type="text" id="station-tech-name" class="o-input" placeholder="KTV Nguyễn Văn A" autocomplete="name"></div>
+                </div>
+                <label class="o-check o-small lg-remember"><input type="checkbox" id="remember-station" checked>Ghi nhớ phòng làm việc trên máy này</label>
+                <button type="submit" class="lg-submit" id="btn-station-submit">Vào làm việc</button>
+            </form>
+
+            <form id="admin-login-form" style="display:none" onsubmit="handleAdminLogin(event)">
+                <div class="field">
+                    <label for="admin-username">Tên đăng nhập</label>
+                    <div class="lg-input"><svg class="o-icon"><use href="#i-user"/></svg>
+                        <input type="text" id="admin-username" class="o-input" required autocomplete="username"></div>
+                </div>
+                <div class="field">
+                    <label for="admin-password">Mật khẩu</label>
+                    <div class="lg-input"><svg class="o-icon"><use href="#i-key"/></svg>
+                        <input type="password" id="admin-password" class="o-input" required autocomplete="current-password">
+                        <button type="button" class="lg-eye" onclick="togglePasswordVisibility()" title="Hiện / ẩn mật khẩu" aria-label="Hiện / ẩn mật khẩu"><svg class="o-icon" id="eye-icon"><use href="#i-eye"/></svg></button></div>
+                </div>
+                <label class="o-check o-small lg-remember"><input type="checkbox" id="remember-admin" checked>Ghi nhớ đăng nhập (30 ngày)</label>
+                <button type="submit" class="lg-submit" id="btn-admin-submit">Đăng nhập</button>
+            </form>
+
+            <div class="lg-notice"><svg class="o-icon"><use href="#i-lock"/></svg>
+                <span>Hệ thống dành cho nhân viên bệnh viện. Mọi thao tác chuyển chỉ định và đẩy ảnh đều được ghi nhật ký.</span></div>
+        </div>
+        <div class="lg-copy"><span>© 2026 TTSG Medical IT</span><a href="/docs" target="_blank">Tài liệu triển khai &amp; API</a></div>
+    </section>
 </div>
 <script>
     let availableStations = [];

@@ -1,22 +1,24 @@
-# DESIGN.md — Giao diện ứng dụng TTSG DICOM Gateway (phong cách Odoo)
+# DESIGN.md — Giao diện ứng dụng TTSG DICOM Gateway (đồng bộ giao diện ERP)
 
 > Áp dụng cho ứng dụng web: [templates/index.html](templates/index.html), [templates/login.html](templates/login.html).
 > Nguồn chuẩn: [static/ui/odoo.css](static/ui/odoo.css) (token + component) và [static/ui/gateway.js](static/ui/gateway.js) (khung ứng dụng, router, dialog, thông báo).
+> Giao diện **bám theo ERP / EMR của bệnh viện** (Odoo 18 + module `tt_ui_standard`): bảng màu lấy từ `ERP/custom_addons/tt_ui_standard/static/brand/primary_variables.scss`,
+> lưới / thanh điều khiển theo `tt_ui_standard.scss`, trang ứng dụng theo `hospital_emr/static/src/scss/emr_home_menu.scss`,
+> trang đăng nhập theo `hospital_emr/static/src/scss/emr_login.scss`. ERP đổi màu thì sửa mục 2 bên dưới cho khớp.
 > Trang tài liệu/marketing (`docs/index.html`, `docs/product_showcase.html`) vẫn dùng theme tối cũ — xem [docs/DESIGN_MARKETING_DARK.md](docs/DESIGN_MARKETING_DARK.md).
 
 ---
 
 ## 1. Nguyên tắc
 
-- **Mô phỏng Odoo web client 17+**: navbar trắng mảnh, trang "Ứng dụng" dạng lưới icon, control panel (breadcrumb + ô tìm kiếm có facet + pager), list view, form view có statusbar mũi tên, Settings có thanh điều hướng trái.
+- **Giống ERP**: navbar xanh navy chữ trắng, trang "Ứng dụng" ô icon trắng 92px trên nền xám nhạt, thanh điều khiển nền `#f8f9fa` (đường dẫn một dòng, nút cao 30px chữ 13px), lưới chữ 13px tiêu đề xám nhạt dính đầu, thanh trái nghiệp vụ (mục đang chọn nền xanh nhạt bo 6px), dropdown bo 8px có tiêu đề nhóm in hoa.
 - **Sáng là mặc định.** Chế độ tối chỉ bật khi người dùng chọn (`<html data-theme="dark">`, lưu ở `localStorage['ttsg_theme']`, đọc trong try/catch). Không tự theo `prefers-color-scheme`.
-- **Hai màu nhấn, có vai trò khác nhau**:
-  - `--o-brand` (tím Odoo `#714b67`): nút chính (`.o-btn-primary`), avatar, gạch chân menu đang chọn, tag mặc định.
-  - `--o-action` (xanh teal `#017e84`): link, focus ring, mục đang chọn ở search panel, dòng được tick, facet, bước hiện tại của statusbar, thanh tiến độ.
+- **Một màu chủ đạo**: `--o-brand` = `--o-action` = xanh navy TTSG `#0f5aa6` (nút chính, liên kết, mục đang chọn, avatar). Xanh `#2690cd` cho thông tin và vòng focus ô nhập.
 - **Màu trạng thái luôn dạng "soft"**: nền `*-soft` + chữ màu đậm. Màu đặc chỉ dùng cho ribbon và viền trái thông báo.
-- **Không phụ thuộc mạng ngoài**: font hệ thống, không Google Fonts. Thư viện ngoài duy nhất là Chart.js ghim `4.4.1` (trang Tổng quan).
+- **Không phụ thuộc mạng ngoài**: font hệ thống (ưu tiên Roboto nếu máy có, như ERP), không Google Fonts. Thư viện ngoài duy nhất là Chart.js ghim `4.4.1` (trang Tổng quan).
 - **Icon**: SVG line-icon nội tuyến (`<symbol id="i-…">` đầu `index.html`, dùng `<svg class="o-icon"><use href="#i-…"/></svg>` hoặc hàm `icon(name, size)` trong JS). `stroke: currentColor`, không fill, không emoji/icon font.
-- **Mật độ cao, ít trang trí**: bo góc 4px, bóng rất nhẹ, không gradient, không glassmorphism. Transition tối đa 0.12–0.18s.
+- **Mật độ cao, ít trang trí**: bo góc 4–6px, bóng rất nhẹ. Gradient chỉ ở trang đăng nhập (dải thương hiệu) và thanh tiến độ. Transition tối đa 0.12–0.18s.
+- **Ảnh thương hiệu** chép từ ERP vào [static/brand/](static/brand/) (`ttsg_icon_192.png`, `ttsg_watermark_512.png`).
 
 ---
 
@@ -24,18 +26,21 @@
 
 | Nhóm | Biến | Sáng | Tối |
 |---|---|---|---|
-| Brand | `--o-brand` / `-hover` / `-soft` / `-border` | `#714b67` / `#5f3e56` / `#f4eef3` / `#d9c7d5` | `#a07b98` / `#b893b0` / `#3a2f39` / `#5b4857` |
-| Action | `--o-action` / `-hover` / `-soft` | `#017e84` / `#01666b` / `#e6f2f3` | `#3cb4ba` / `#5ccbd0` / `#1d3a3c` |
-| Nền | `--o-bg`, `--o-surface`, `--o-surface-2`, `--o-surface-3` | `#f9fafb`, `#fff`, `#f3f4f6`, `#e7e9ed` | `#1b1d26`, `#262a36`, `#2f3341`, `#383c4c` |
-| Viền | `--o-border`, `--o-border-light` | `#d8dadd`, `#e7e9ed` | `#3f4354`, `#353948` |
-| Chữ | `--o-text`, `--o-text-strong`, `--o-muted`, `--o-faint` | `#374151`, `#111827`, `#6b7280`, `#9ca3af` | `#c9ccd2`, `#f1f2f4`, `#9a9fab`, `#737887` |
-| Dòng bảng | `--o-row-hover`, `--o-row-selected` | `#f6f7f9`, `#e6f2f3` | `#2c303d`, `#1f3a3d` |
-| Trạng thái | `--o-success` / `--o-warning` / `--o-danger` / `--o-info` (+ `-soft`) | `#1f8a4c` / `#a46a00` / `#c0362f` / `#0b6e99` | `#5fd08f` / `#f0bb4b` / `#f2817b` / `#6cc3e8` |
+| Thương hiệu (ERP) | `--tt-brand-navy/-blue/-sky/-red/-green/-amber` | `#0f5aa6` / `#2690cd` / `#26bef0` / `#e0282d` / `#1c9a6c` / `#f2a516` | — |
+| Brand | `--o-brand` / `-hover` / `-soft` / `-border` | `#0f5aa6` / `#0b4a8a` / `#e7eff6` / `#c3d6e9` | `#4f97e0` / `#6aa9e8` / `#1d2c40` / `#2c4560` |
+| Action | `--o-action` / `-hover` / `-soft` | `#0f5aa6` / `#0b4583` / `#e7eff6` | `#5ea4ea` / `#7cb6ef` / `#1d2c40` |
+| Khung | `--o-navbar-bg`, `--o-navbar-fg`, `--o-cp-bg`, `--o-home-bg` | `#0f5aa6`, `#fff`, `#f8f9fa`, `#f1f2f6` | `#123a66`, `#f1f5f9`, `#262a36`, `#1b1d26` |
+| Lưới | `--o-th-bg`, `--o-th-fg`, `--o-th-line` | `#f1f5f9`, `#475569`, `#cbd5e1` | `#2f3341`, `#b4bac6`, `#454a5c` |
+| Nền | `--o-bg`, `--o-surface`, `--o-surface-2`, `--o-surface-3` | `#f8f9fa`, `#fff`, `#f1f5f9`, `#e2e8f0` | `#1b1d26`, `#262a36`, `#2f3341`, `#383c4c` |
+| Viền | `--o-border`, `--o-border-light` | `#dee2e6`, `#e9edf2` | `#3f4354`, `#353948` |
+| Chữ | `--o-text`, `--o-text-strong`, `--o-muted`, `--o-faint` | `#374151`, `#0f172a`, `#64748b`, `#94a3b8` | `#c9ccd2`, `#f1f2f4`, `#9a9fab`, `#737887` |
+| Dòng bảng | `--o-row-hover`, `--o-row-selected` | `#eef4ff`, `#dbe8f6` | `#2a3445`, `#1d3350` |
+| Trạng thái | `--o-success` / `--o-warning` / `--o-danger` / `--o-info` (+ `-soft`) | `#1c9a6c` / `#b77a00` / `#e0282d` / `#2690cd` | `#4fd1a0` / `#f2c14e` / `#f2817b` / `#6cc3e8` |
 | Hình khối | `--o-radius`, `--o-radius-lg`, `--o-navbar-h` | `4px`, `8px`, `46px` | — |
-| Bóng | `--o-shadow`, `--o-shadow-lg` | 1–3px rất nhẹ; 12/32px cho dropdown/dialog | độ đậm cao hơn |
-| Font | `--o-font`, `--o-mono` | system-ui stack; `SFMono/Menlo/Consolas` | — |
+| Bóng | `--o-shadow`, `--o-shadow-lg` | 1–3px rất nhẹ; `0 .5rem 1.5rem` cho dropdown/dialog | độ đậm cao hơn |
+| Font | `--o-font`, `--o-mono` | Roboto / Segoe UI / system-ui; `SFMono/Menlo/Consolas` | — |
 
-Quy tắc: **component chỉ tham chiếu biến**, không hard-code màu. Ngoại lệ có chủ đích: màu nền icon ứng dụng (khai báo trong `VIEWS`), `.o-terminal` (luôn tối), cảnh báo `#e99d00` ở ribbon/notification.
+Quy tắc: **component chỉ tham chiếu biến**, không hard-code màu. Ngoại lệ có chủ đích: màu icon ứng dụng (khai báo trong `VIEWS`, bảng màu icon ERP), `.o-terminal` (luôn tối), cảnh báo `#e99d00` ở ribbon/notification, trang đăng nhập (màu cứng theo `emr_login.scss`).
 
 ## 3. Chữ
 
@@ -63,21 +68,21 @@ Quy tắc: **component chỉ tham chiếu biến**, không hard-code màu. Ngo�
 ```
 
 - **Router**: `VIEWS` trong `gateway.js` khai báo `{title, icon, color, admin?, load()}`; `UI.go(view)` bật `#view-<view>`, đẩy `#<view>` lên URL, đặt `document.title`, gọi `load()`. View có `admin: true` bị ẩn với KTV (kiểm tra lại ở server).
-- **Trang Ứng dụng** (`#o-home`, nút lưới trên navbar): lưới `.o-app` sinh từ `VIEWS`; icon `.o-app-icon` 64×64, bo 14px, nền = `color` của view, icon trắng 30px.
-- **Menu**: `.o-menu-item` (mục đang chọn: đậm + gạch dưới 2px brand). Nhóm con dùng `.o-dropdown` > `.o-dropdown-menu` (`.end` để căn phải) > `.o-dropdown-item`, `.o-dropdown-header`, `.o-dropdown-divider`. Mở/đóng bằng `UI.dropdown(btn)`; click ngoài hoặc Esc đóng.
-- **Systray**: `.o-systray-item`; chấm trạng thái `.o-status-dot` (`.off` = đỏ); `.o-avatar` 28px nền brand.
+- **Trang Ứng dụng** (`#o-home`, nút lưới trên navbar): nền `--o-home-bg`, lưới 6 cột × 146px; `.o-app` sinh từ `VIEWS`, ô `.o-app-icon` 92×92 nền trắng bo 14px, icon 50px màu `color` của view (`--app-color`); ứng dụng đang mở có viền navy 3px.
+- **Menu**: `.o-menu-item` chữ trắng trên navbar navy (mục đang chọn: đậm + nền trắng mờ 18%). Nhóm con dùng `.o-dropdown` > `.o-dropdown-menu` (`.end` để căn phải) > `.o-dropdown-item`, `.o-dropdown-header`, `.o-dropdown-divider`. Mở/đóng bằng `UI.dropdown(btn)`; click ngoài hoặc Esc đóng.
+- **Systray**: `.o-systray-item`; chấm trạng thái `.o-status-dot` (`.off` = đỏ); `.o-avatar` 28px (trên navbar: nền trắng chữ navy).
 
 ## 5. Component
 
 | Component | Lớp | Ghi chú |
 |---|---|---|
-| Nút | `.o-btn` (32px), `-primary` (brand), `-secondary` (surface-3), `-link`, `-danger` (chữ đỏ), `-sm` (26px), `-icon` (vuông) | `:focus-visible` viền action 2px. Nhóm: `.o-btn-group` (`.active` = action-soft) |
+| Nút | `.o-btn` (30px, chữ 13px), `-primary` (brand), `-secondary` (viền, nền trắng), `-link`, `-danger` (chữ đỏ), `-sm` (26px), `-icon` (vuông) | `:focus-visible` viền action 2px. Nhóm: `.o-btn-group` (`.active` = action-soft) |
 | Ô nhập | `.o-input` (cả `select`, `textarea`), `-sm`; `.o-check`; `.o-field-inline` | focus: viền action + vòng `action-soft` 3px |
 | Tìm kiếm | `.o-search` chứa `.o-facet` (`.lbl` nền action, `.val`, nút ×) + `input` | Facet = bộ lọc đang áp, bấm × để bỏ |
 | Search panel | `.o-searchpanel` > `.o-sp-section` > `.o-sp-title`, `.o-sp-item` (`.name`, `.count`, `.active`) | ≤900px ẩn, mở bằng `.o-sp-toggle` (overlay) |
 | Chọn nhiều | `.o-selection-info` trên control panel | “Đã chọn N” + hành động hàng loạt |
 | Pager | `.o-pager` | `1-80 / 312` + nút ‹ › |
-| List view | `table.o-list` trong `.o-list-wrap` (toàn khung) hoặc `.o-list-card` (trong trang) | `th` sticky, `.sortable`; dòng `.o-clickable`, `.selected`, `.o-muted-row`; cột `.o-col-check`, `.o-col-actions`, `.r`; dòng phụ `.o-sub`; `tfoot` tổng |
+| List view | `table.o-list` trong `.o-list-wrap` (toàn khung) hoặc `.o-list-card` (trong trang) | chữ 13px; `th` sticky nền `--o-th-bg` chữ 12px; ô `4px 8px`; rê chuột `#eef4ff`; `.sortable`; dòng `.o-clickable`, `.selected`, `.o-muted-row`; cột `.o-col-check`, `.o-col-actions`, `.r`; dòng phụ `.o-sub`; `tfoot` tổng |
 | Rỗng / tải | `UI.emptyRow(cols, title, text, icon)` → `.o-empty`; `UI.loadingRow()` → `.o-loading` + `.o-spinner` | Mọi bảng phải có trạng thái rỗng có hướng dẫn |
 | Badge | `.o-badge` + `success|warning|danger|info|brand` | Pill 20px, dùng cho **trạng thái** |
 | Tag | `.o-tag` (brand), `.teal`, `.gray` | Vuông 3px, dùng cho **phân loại** (modality, nhóm DV) |
