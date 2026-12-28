@@ -92,6 +92,16 @@ his:
 # message_id_start: dải mã MSH-10 riêng của Gateway (HIS đang dùng ~300.000,
 #                   tăng tối đa ~56.000/tháng) -> không bao giờ trùng mã HIS.
 # -----------------------------------------------------------------------------
+# Truy vấn / lấy ảnh từ PACS (C-FIND + C-GET) và gửi ảnh JPEG lên PACS cho ứng dụng tích hợp
+# (Bàn CLS ERP: lấy ảnh nội soi / siêu âm về ghi kết quả HIS, gửi ảnh chụp ở ERP lên PACS - API /api/pacs/*).
+# Mặc định TẮT. Bật khi PACS đã khai AE Title của Gateway (pacs.calling_ae_title) được phép C-FIND + C-GET.
+pacs_qr:
+  enabled: false
+  called_ae_title: ''   # trống = pacs.called_ae_title
+  ip: ''                # trống = pacs.ip
+  port: 0               # 0 = pacs.port
+  timeout_sec: 20
+  max_studies: 50
 pacs_hl7:
   enabled: false
   ftp_host: 192.168.0.35

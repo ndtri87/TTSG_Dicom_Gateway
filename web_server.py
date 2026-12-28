@@ -17,6 +17,7 @@ from urllib.parse import unquote
 from flask import (
     Flask,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -27,7 +28,7 @@ from flask import (
 from pydicom.uid import generate_uid
 
 import patch_builder
-from dicom_builder import DicomBuildError, build_dicom_from_file
+from dicom_builder import DicomBuildError, build_dicom_from_file, generate_deterministic_uid
 from dicom_sender import DicomSender
 from his_client import (
     COMMON_MODALITIES,
@@ -42,6 +43,7 @@ from hl7_push_store import STATUSES as HL7_PUSH_STATUSES
 from hl7_push_store import Hl7PushStore
 from license_manager import LicenseManager
 from pacs_hl7_service import Hl7PushError, Hl7PushService
+from pacs_query import PacsQuery, PacsQueryError, dataset_to_jpeg
 from secret_store import (
     MASK,
     SecretError,
@@ -1445,6 +1447,163 @@ def api_his_push_status():
             continue
         items[str(cid)] = info
     return jsonify({'success': True, 'items': items, 'push_enabled': service.enabled(), 'his_enabled': _his_enabled()})
+
+
+# ---------------------------------------------------------------- PACS Query / Retrieve cho ứng dụng tích hợp (Bàn CLS ERP)
+_PACS_ERR_HTTP = {'BAD_REQUEST': 400, 'NOT_FOUND': 404, 'UNSUPPORTED': 415, 'PACS_QR_DISABLED': 200}
+_UID_RE = re.compile(r'^[0-9.]{1,64}$')
+_PID_RE = re.compile(r'^[A-Za-z0-9._\-]{1,64}$')
+PACS_STORE_MAX_BYTES = 12 * 1024 * 1024
+
+
+def _pacs_query():
+    return PacsQuery(app_config or {}, logger_ref)
+
+
+def _pacs_error(exc):
+    code = getattr(exc, 'code', 'PACS_ERROR')
+    if logger_ref and code not in ('BAD_REQUEST', 'PACS_QR_DISABLED'):
+        logger_ref.warning(f"[PACS Q/R] {exc}")
+    return jsonify({'success': False, 'code': code, 'message': str(exc)}), _PACS_ERR_HTTP.get(code, 502)
+
+
+def _uid_arg(name, required=True):
+    v = (request.args.get(name) or '').strip()
+    if (required and not v) or (v and not _UID_RE.match(v)):
+        raise PacsQueryError(f'{name} không hợp lệ', 'BAD_REQUEST')
+    return v
+
+
+@app.route('/api/pacs/studies', methods=['GET'])
+@login_required
+def api_pacs_studies():
+    """Tìm ca trên PACS theo mã người bệnh (patient_id) và / hoặc số phiếu (accession), khoảng ngày, modality (ES,XC,US)."""
+    args = request.args
+    pid, acc = (args.get('patient_id') or '').strip(), (args.get('accession') or '').strip()
+    try:
+        if (pid and not _PID_RE.match(pid)) or (acc and not _PID_RE.match(acc)):
+            raise PacsQueryError('Mã người bệnh / số phiếu có ký tự lạ', 'BAD_REQUEST')
+        mods = [m.strip().upper() for m in (args.get('modality') or '').split(',') if m.strip()]
+        if any(not m.isalnum() or len(m) > 4 for m in mods):
+            raise PacsQueryError('modality không hợp lệ', 'BAD_REQUEST')
+        rows = _pacs_query().find_studies(pid, acc, args.get('date_from', ''), args.get('date_to', ''), mods)
+    except PacsQueryError as exc:
+        return _pacs_error(exc)
+    return jsonify({'success': True, 'items': rows})
+
+
+@app.route('/api/pacs/images', methods=['GET'])
+@login_required
+def api_pacs_images():
+    """Danh sách ảnh (series + SOP) của một ca PACS."""
+    try:
+        rows = _pacs_query().find_images(_uid_arg('study_uid'))
+    except PacsQueryError as exc:
+        return _pacs_error(exc)
+    return jsonify({'success': True, 'items': rows})
+
+
+@app.route('/api/pacs/image.jpg', methods=['GET'])
+@login_required
+def api_pacs_image_jpg():
+    """Một ảnh PACS (C-GET) đổi JPEG. max = cạnh dài tối đa (0 = gốc, hình thu nhỏ ~240); frame = khung (ảnh nhiều khung)."""
+    try:
+        study, series, sop = _uid_arg('study_uid'), _uid_arg('series_uid'), _uid_arg('sop_uid')
+        max_px = int(request.args.get('max') or 0)
+        frame = int(request.args.get('frame') or 0)
+        if max_px < 0 or max_px > 8000 or frame < 0:
+            raise PacsQueryError('max / frame không hợp lệ', 'BAD_REQUEST')
+        ds = _pacs_query().get_instance(study, series, sop)
+        data = dataset_to_jpeg(ds, max_px=max_px, frame=frame)
+    except ValueError:
+        return _pacs_error(PacsQueryError('max / frame phải là số', 'BAD_REQUEST'))
+    except PacsQueryError as exc:
+        return _pacs_error(exc)
+    except Exception as exc:  # noqa: BLE001 - ảnh hỏng / định dạng lạ
+        return _pacs_error(PacsQueryError(f'Không đổi được ảnh DICOM sang JPEG: {exc}', 'UNSUPPORTED'))
+    resp = make_response(data)
+    resp.headers['Content-Type'] = 'image/jpeg'
+    resp.headers['Cache-Control'] = 'private, max-age=3600'
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
+
+
+@app.route('/api/pacs/store-image', methods=['POST'])
+@login_required
+def api_pacs_store_image():
+    """Gửi một ảnh JPEG (chụp ở ứng dụng tích hợp) lên PACS: đóng gói DICOM (US -> Ultrasound Image, khác -> Secondary
+    Capture) theo AccessionNumber của chỉ định, C-STORE, ghi sổ đẩy ảnh như tải ảnh trên web."""
+    import base64
+    import binascii
+    body = request.json if request.is_json and isinstance(request.json, dict) else {}
+    try:
+        pid = str(body.get('patient_id') or '').strip()
+        acc = str(body.get('accession_number') or '').strip()
+        if not _PID_RE.match(pid) or not _PID_RE.match(acc):
+            raise PacsQueryError('Cần patient_id và accession_number hợp lệ', 'BAD_REQUEST')
+        modality = str(body.get('modality') or 'OT').strip().upper()
+        if not modality.isalnum() or len(modality) > 4:
+            raise PacsQueryError('modality không hợp lệ', 'BAD_REQUEST')
+        scope = _user_modality_scope()
+        if scope is not None and modality not in scope:
+            raise PacsQueryError(f'Không được gửi ảnh modality {modality}', 'BAD_REQUEST')
+        study_uid = str(body.get('study_instance_uid') or '').strip()
+        if study_uid and not _UID_RE.match(study_uid):
+            raise PacsQueryError('study_instance_uid không hợp lệ', 'BAD_REQUEST')
+        raw = str(body.get('image_b64') or '')
+        raw = raw.split(',', 1)[1] if raw.startswith('data:') else raw
+        if len(raw) > PACS_STORE_MAX_BYTES * 4 // 3 + 4:
+            raise PacsQueryError('Ảnh quá lớn', 'BAD_REQUEST')
+        try:
+            data = base64.b64decode(raw, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise PacsQueryError('image_b64 không hợp lệ', 'BAD_REQUEST') from exc
+        if not data.startswith(b'\xff\xd8'):
+            raise PacsQueryError('Chỉ nhận ảnh JPEG', 'BAD_REQUEST')
+        try:
+            number = max(1, min(int(body.get('instance_number') or 1), 9999))
+        except (TypeError, ValueError):
+            number = 1
+    except PacsQueryError as exc:
+        return _pacs_error(exc)
+    if license_manager_ref:
+        lic_ok, lic_reason = license_manager_ref.check_processing_allowed(modality)
+        if not lic_ok:
+            return jsonify({'success': False, 'code': 'LICENSE', 'message': lic_reason}), 403
+    staging = app_config['paths']['dicom_staging_folder']
+    os.makedirs(staging, exist_ok=True)
+    safe_acc = ''.join(c for c in acc if c.isalnum())
+    tmp = os.path.join(staging, f'erp_{safe_acc}_{number:03d}_{os.getpid()}_{threading.get_ident()}.jpg')
+    with open(tmp, 'wb') as fh:
+        fh.write(data)
+    metadata = {
+        'patient_id': pid, 'patient_name': str(body.get('patient_name') or '')[:64],
+        'patient_birth_date': str(body.get('patient_birth_date') or ''), 'patient_sex': str(body.get('patient_sex') or ''),
+        'accession_number': acc, 'modality': modality, 'study_description': str(body.get('study_description') or '')[:64],
+        'series_number': 99, 'series_description': 'ERP capture', 'instance_number': number,
+        'series_instance_uid': generate_deterministic_uid(f'SERIES_ERP_{acc}'),
+    }
+    if study_uid:
+        metadata['study_instance_uid'] = study_uid
+    name = f'ERP_{safe_acc}_{number:03d}.jpg'
+    try:
+        dicom_path, sop_uid = build_dicom_from_file(tmp, metadata, app_config)
+    except DicomBuildError as exc:
+        return jsonify({'success': False, 'code': 'BUILD', 'message': f'Lỗi đóng gói DICOM: {exc}'}), 400
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    ok, err = DicomSender(app_config['pacs'], logger_ref).send(dicom_path)
+    _archive_quietly(dicom_path, app_config['paths']['processed_folder'] if ok else app_config['paths']['failed_folder'])
+    if registry_ref:
+        registry_ref.record_study(name, metadata, 'SUCCESS' if ok else 'FAILED', sop_instance_uid=sop_uid if ok else None,
+                                  last_error=None if ok else err)
+    if logger_ref:
+        (logger_ref.info if ok else logger_ref.error)(
+            f"[PACS store ERP] {name} ({_actor_label()}): {'thành công ' + sop_uid if ok else err}")
+    if not ok:
+        return jsonify({'success': False, 'code': 'PACS_ERROR', 'message': f'Lỗi gửi PACS: {err}'}), 502
+    return jsonify({'success': True, 'sop_instance_uid': sop_uid, 'message': 'Đã gửi ảnh lên PACS'})
 
 
 @app.route('/api/his/push-log/<int:push_id>/file', methods=['GET'])

@@ -186,3 +186,30 @@ CĐHA (hoặc `*`), sinh mã rồi dán vào ERP (*Cận lâm sàng > Cấu hìn
 ERP gửi `POST /api/his/push {ids, order_control: 'AUTO'}` (thủ công: KTV bấm; tự động: cron mỗi phút với ca đã được phép thực hiện,
 chưa có kết quả, HIS chưa chuyển). Bài thử: `tests/test_hl7_push.py::test_api_erp_station_*`, `test_api_push_status_*`
 (cần `pyftpdlib` trong `.venv`). **Cần build + cài bản vá lên `192.168.0.3` trước khi ERP bật.**
+
+---
+
+## 7. Ứng dụng tích hợp: ảnh PACS cho Bàn CLS ERP - Query / Retrieve + gửi ảnh (28/12/2026)
+
+ERP C2b (repo ERP, HDSH/25a mục 2.11, HDSH/25c mục 3.3.2): KTV / BS **lấy ảnh nội soi / siêu âm đã lưu trên PACS** về ghi kết quả HIS,
+và **gửi ảnh chụp trên ERP lên PACS**. Module mới `pacs_query.py`, cấu hình `pacs_qr` (mặc định **TẮT**).
+
+```text
+ ERP (X-Station-Key) ── GET /api/pacs/studies?accession=<CLSYeuCau_Id> | patient_id=<SoVaoVien>&date_from&date_to&modality
+                     ── GET /api/pacs/images?study_uid=...            (C-FIND SERIES -> IMAGE)
+                     ── GET /api/pacs/image.jpg?study_uid&series_uid&sop_uid&max=240   (C-GET một ảnh -> JPEG)
+                     ── POST /api/pacs/store-image {image_b64 JPEG, patient_*, accession_number, modality, study_instance_uid}
+                                                                        (đóng gói US / Secondary Capture, series 99, C-STORE)
+```
+
+| Mục | Chi tiết |
+|---|---|
+| Truy vấn | C-FIND Study Root (STUDY -> SERIES -> IMAGE); tối đa `max_studies` ca, 500 ảnh / ca. Mã người bệnh / số phiếu chỉ nhận `[A-Za-z0-9._-]`, UID chỉ số và dấu chấm. |
+| Lấy ảnh | **C-GET** (không cần PACS khai đích C-MOVE / mở cổng vào Gateway); mỗi lớp ảnh (VL Endoscopic, Video Endoscopic, VL Photographic, Secondary Capture, US, US Multi-frame) x cú pháp (Explicit / Implicit / JPEG Baseline / Extended) một presentation context. X-quang / CT / MR không lấy ở đây. |
+| DICOM -> JPEG | Không cần numpy: JPEG nén sẵn lấy thẳng khung; ảnh chưa nén 8 bit RGB / MONOCHROME / YBR_FULL dựng bằng Pillow; định dạng khác báo `UNSUPPORTED`. |
+| Gửi ảnh | Chỉ nhận JPEG, modality trong phạm vi trạm; ghi sổ `studies` như tải ảnh web; tệp tạm xóa ngay. Kiểm giấy phép theo modality. |
+| Mã lỗi | `PACS_QR_DISABLED` (công tắc tắt), `BAD_REQUEST` 400, `NOT_FOUND` 404, `UNSUPPORTED` 415, `PACS_ERROR` 502. |
+
+**Trước khi ERP bật:** (1) nhờ quản trị PACS cho AE `pacs.calling_ae_title` (DICOM_GATEWAY) quyền **C-FIND + C-GET** (Study Root);
+(2) `pacs_qr.enabled: true` trên Gateway `192.168.0.3`; (3) build + cài bản vá. Bài thử `tests/test_pacs_query.py` (PACS giả trong
+tiến trình: C-FIND / C-GET / C-STORE, ảnh RGB chưa nén + JPEG nén sẵn).
