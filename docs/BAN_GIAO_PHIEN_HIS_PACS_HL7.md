@@ -210,6 +210,6 @@ và **gửi ảnh chụp trên ERP lên PACS**. Module mới `pacs_query.py`, c�
 | Gửi ảnh | Chỉ nhận JPEG, modality trong phạm vi trạm; ghi sổ `studies` như tải ảnh web; tệp tạm xóa ngay. Kiểm giấy phép theo modality. |
 | Mã lỗi | `PACS_QR_DISABLED` (công tắc tắt), `BAD_REQUEST` 400, `NOT_FOUND` 404, `UNSUPPORTED` 415, `PACS_ERROR` 502. |
 
-**Trước khi ERP bật:** (1) nhờ quản trị PACS cho AE `pacs.calling_ae_title` (DICOM_GATEWAY) quyền **C-FIND + C-GET** (Study Root);
-(2) `pacs_qr.enabled: true` trên Gateway `192.168.0.3`; (3) build + cài bản vá. Bài thử `tests/test_pacs_query.py` (PACS giả trong
+**Trước khi ERP bật:** PACS mặc định đã cho AE `DICOM_GATEWAY` C-FIND + C-GET (người dùng xác nhận 28/12/2026); cài bản vá
+**`TTSG_Gateway_Patch_v2.2.4.pkg`** (build 28/12/2026) lên Gateway `192.168.0.3`, rồi đặt `pacs_qr.enabled: true` trong `config.yaml`. Bài thử `tests/test_pacs_query.py` (PACS giả trong
 tiến trình: C-FIND / C-GET / C-STORE, ảnh RGB chưa nén + JPEG nén sẵn).
