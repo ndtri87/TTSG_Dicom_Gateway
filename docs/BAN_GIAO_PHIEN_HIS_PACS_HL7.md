@@ -192,7 +192,7 @@ chưa có kết quả, HIS chưa chuyển). Bài thử: `tests/test_hl7_push.py:
 ## 7. Ứng dụng tích hợp: ảnh PACS cho Bàn CLS ERP - Query / Retrieve + gửi ảnh (28/12/2026)
 
 ERP C2b (repo ERP, HDSH/25a mục 2.11, HDSH/25c mục 3.3.2): KTV / BS **lấy ảnh nội soi / siêu âm đã lưu trên PACS** về ghi kết quả HIS,
-và **gửi ảnh chụp trên ERP lên PACS**. Module mới `pacs_query.py`, cấu hình `pacs_qr` (mặc định **TẮT**).
+và **gửi ảnh chụp trên ERP lên PACS**. Module mới `pacs_query.py`, cấu hình `pacs_qr` (từ v2.2.5 mặc định **BẬT**; thiếu mục `pacs_qr` trong `config.yaml` cũng coi là bật).
 
 ```text
  ERP (X-Station-Key) ── GET /api/pacs/studies?accession=<CLSYeuCau_Id> | patient_id=<SoVaoVien>&date_from&date_to&modality
@@ -210,6 +210,8 @@ và **gửi ảnh chụp trên ERP lên PACS**. Module mới `pacs_query.py`, c�
 | Gửi ảnh | Chỉ nhận JPEG, modality trong phạm vi trạm; ghi sổ `studies` như tải ảnh web; tệp tạm xóa ngay. Kiểm giấy phép theo modality. |
 | Mã lỗi | `PACS_QR_DISABLED` (công tắc tắt), `BAD_REQUEST` 400, `NOT_FOUND` 404, `UNSUPPORTED` 415, `PACS_ERROR` 502. |
 
-**Trước khi ERP bật:** PACS mặc định đã cho AE `DICOM_GATEWAY` C-FIND + C-GET (người dùng xác nhận 28/12/2026); cài bản vá
-**`TTSG_Gateway_Patch_v2.2.4.pkg`** (build 28/12/2026) lên Gateway `192.168.0.3`, rồi đặt `pacs_qr.enabled: true` trong `config.yaml`. Bài thử `tests/test_pacs_query.py` (PACS giả trong
-tiến trình: C-FIND / C-GET / C-STORE, ảnh RGB chưa nén + JPEG nén sẵn).
+**Bật (28/12/2026, v2.2.5):** PACS mặc định đã cho AE `DICOM_GATEWAY` C-FIND + C-GET (người dùng xác nhận 28/12/2026). Cài bản vá
+**`TTSG_Gateway_Patch_v2.2.5.pkg`** lên Gateway `192.168.0.3` là xong: `pacs_qr` mặc định bật, không phải sửa `config.yaml`
+(bản vá không ghi đè `config.yaml`). Bật / tắt, đổi PACS đích, thời gian chờ, số ca tối đa: **Thiết lập › PACS & RIS › Lấy ảnh từ PACS**
+(có hiệu lực ngay, không khởi động lại). Bản v2.2.5 cũng đổi giao diện web theo giao diện ERP (bảng màu TTSG, navbar navy, trang đăng nhập ERP).
+Bài thử `tests/test_pacs_query.py` (PACS giả trong tiến trình: C-FIND / C-GET / C-STORE, ảnh RGB chưa nén + JPEG nén sẵn; mặc định bật khi thiếu mục).

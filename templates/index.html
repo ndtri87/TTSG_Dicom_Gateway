@@ -411,11 +411,11 @@
     </div>
     <div class="o-settings">
         <nav class="o-settings-nav" id="settings-nav">
-            <button class="active" data-target="set-pacs"><span class="o-app-icon" style="background:#017e84"><svg class="o-icon"><use href="#i-server"/></svg></span>PACS &amp; RIS</button>
-            <button data-target="set-his"><span class="o-app-icon" style="background:#714b67"><svg class="o-icon"><use href="#i-transfer"/></svg></span>HIS &amp; HL7</button>
-            <button data-target="set-modality"><span class="o-app-icon" style="background:#c06c17"><svg class="o-icon"><use href="#i-steth"/></svg></span>Modality HIS</button>
-            <button data-target="set-folders"><span class="o-app-icon" style="background:#3c6ea8"><svg class="o-icon"><use href="#i-folder"/></svg></span>Thư mục theo dõi</button>
-            <button data-target="set-ports"><span class="o-app-icon" style="background:#5b6472"><svg class="o-icon"><use href="#i-settings"/></svg></span>Cổng dịch vụ</button>
+            <button class="active" data-target="set-pacs"><span class="o-app-icon" style="background:#1a6f8f"><svg class="o-icon"><use href="#i-server"/></svg></span>PACS &amp; RIS</button>
+            <button data-target="set-his"><span class="o-app-icon" style="background:#0f5aa6"><svg class="o-icon"><use href="#i-transfer"/></svg></span>HIS &amp; HL7</button>
+            <button data-target="set-modality"><span class="o-app-icon" style="background:#f2734e"><svg class="o-icon"><use href="#i-steth"/></svg></span>Modality HIS</button>
+            <button data-target="set-folders"><span class="o-app-icon" style="background:#0e8fc2"><svg class="o-icon"><use href="#i-folder"/></svg></span>Thư mục theo dõi</button>
+            <button data-target="set-ports"><span class="o-app-icon" style="background:#5b6b7f"><svg class="o-icon"><use href="#i-settings"/></svg></span>Cổng dịch vụ</button>
         </nav>
         <div class="o-settings-body" id="settings-body">
             <div class="o-settings-block" id="set-pacs">
@@ -440,6 +440,17 @@
                             <label for="ris-calling">Calling AE</label><input type="text" id="ris-calling" class="o-input" placeholder="DICOM_GATEWAY">
                         </div>
                         <div class="o-setting-actions"><button class="o-btn o-btn-link" onclick="Settings.testRis()"><svg class="o-icon"><use href="#i-search"/></svg>Kiểm tra kết nối (C-ECHO)</button></div>
+                    </div></div>
+                    <div class="o-setting"><div class="o-setting-left"><input type="checkbox" id="qr-enabled"></div><div class="o-setting-right">
+                        <label class="title" for="qr-enabled">Lấy ảnh từ PACS (C-FIND + C-GET)</label>
+                        <div class="desc">Cho Bàn CLS ERP tìm ca, xem / lấy ảnh nội soi, siêu âm trên PACS và gửi ảnh JPEG lên PACS (API <code>/api/pacs/*</code>). Có hiệu lực ngay, không cần khởi động lại.</div>
+                        <div class="o-setting-fields">
+                            <label for="qr-ip">Địa chỉ IP</label><input type="text" id="qr-ip" class="o-input" placeholder="trống = IP PACS ở trên">
+                            <label for="qr-port">Cổng</label><input type="number" id="qr-port" class="o-input" placeholder="trống = cổng PACS">
+                            <label for="qr-called">Called AE</label><input type="text" id="qr-called" class="o-input" placeholder="trống = Called AE PACS">
+                            <label for="qr-timeout">Thời gian chờ (giây)</label><input type="number" id="qr-timeout" class="o-input" min="3" max="120" placeholder="20">
+                            <label for="qr-max">Số ca tối đa / lần tìm</label><input type="number" id="qr-max" class="o-input" min="1" max="500" placeholder="50">
+                        </div>
                     </div></div>
                 </div>
             </div>

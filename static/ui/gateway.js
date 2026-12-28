@@ -161,17 +161,17 @@ function hl7Html(segments) {
 
 // ---------------------------------------------------------------- khung ứng dụng
 const VIEWS = {
-    dashboard: { title: 'Tổng quan', admin: true, icon: 'chart', color: '#714b67', load: () => Dash.load() },
-    hisorders: { title: 'Chuyển PACS', icon: 'transfer', color: '#017e84', load: () => His.enter() },
-    hl7log: { title: 'Nhật ký HL7', icon: 'list', color: '#0b6e99', load: () => Hl7Log.enter() },
-    worklist: { title: 'Worklist RIS', icon: 'clipboard', color: '#c06c17', load: () => Worklist.load() },
-    upload: { title: 'Tải kết quả', icon: 'upload', color: '#3c6ea8', load: () => Upload.render() },
-    history: { title: 'Lịch sử đẩy ảnh', icon: 'history', color: '#5b6472', load: () => History.load() },
-    settings: { title: 'Thiết lập', admin: true, icon: 'settings', color: '#4a5568', load: () => Settings.enter() },
-    stations: { title: 'Nơi thực hiện', admin: true, icon: 'building', color: '#a0523d', load: () => Stations.load() },
-    users: { title: 'Người dùng', admin: true, icon: 'users', color: '#7b5ea7', load: () => Users.load() },
-    license: { title: 'Bản quyền', admin: true, icon: 'shield', color: '#2f855a', load: () => License.load() },
-    logs: { title: 'Nhật ký hệ thống', admin: true, icon: 'terminal', color: '#1f2937', load: () => Logs.load() },
+    dashboard: { title: 'Tổng quan', admin: true, icon: 'chart', color: '#0f5aa6', load: () => Dash.load() },
+    hisorders: { title: 'Chuyển PACS', icon: 'transfer', color: '#1a6f8f', load: () => His.enter() },
+    hl7log: { title: 'Nhật ký HL7', icon: 'list', color: '#2690cd', load: () => Hl7Log.enter() },
+    worklist: { title: 'Worklist RIS', icon: 'clipboard', color: '#f2734e', load: () => Worklist.load() },
+    upload: { title: 'Tải kết quả', icon: 'upload', color: '#0e8fc2', load: () => Upload.render() },
+    history: { title: 'Lịch sử đẩy ảnh', icon: 'history', color: '#5b6b7f', load: () => History.load() },
+    settings: { title: 'Thiết lập', admin: true, icon: 'settings', color: '#985184', load: () => Settings.enter() },
+    stations: { title: 'Nơi thực hiện', admin: true, icon: 'building', color: '#c0632f', load: () => Stations.load() },
+    users: { title: 'Người dùng', admin: true, icon: 'users', color: '#6a5acd', load: () => Users.load() },
+    license: { title: 'Bản quyền', admin: true, icon: 'shield', color: '#1c9a6c', load: () => License.load() },
+    logs: { title: 'Nhật ký hệ thống', admin: true, icon: 'terminal', color: '#334155', load: () => Logs.load() },
 };
 
 const UI = {
@@ -200,6 +200,7 @@ const UI = {
     closeOverlays() {
         document.querySelectorAll('.o-dropdown.open').forEach((d) => d.classList.remove('open'));
         $('o-home').classList.remove('open');
+        document.querySelectorAll('.o-navbar-apps.open').forEach((b) => b.classList.remove('open'));
         $('o-menu').classList.remove('open');
         document.querySelectorAll('.o-searchpanel.open').forEach((p) => p.classList.remove('open'));
     },
@@ -209,8 +210,9 @@ const UI = {
         this.closeOverlays();
         if (!open) return;
         $('o-home-grid').innerHTML = Object.entries(VIEWS).filter(([k]) => this.allowed(k)).map(([k, v]) => `
-            <button class="o-app" onclick="UI.go('${k}')"><span class="o-app-icon" style="background:${v.color}">${icon(v.icon)}</span>${esc(v.title)}</button>`).join('');
+            <button class="o-app ${k === this.current ? 'active' : ''}" onclick="UI.go('${k}')" style="--app-color:${v.color}"><span class="o-app-icon">${icon(v.icon)}</span>${esc(v.title)}</button>`).join('');
         home.classList.add('open');
+        document.querySelector('.o-navbar-apps:not(.o-burger)').classList.add('open');
     },
     toggleMenu() { $('o-menu').classList.toggle('open'); },
     toggleSearchPanel(id) { $(id).classList.toggle('open'); },
@@ -360,7 +362,7 @@ const Dash = {
         const labels = [], values = [], colors = [];
         this.mods.forEach((m) => {
             const v = (m.stats_today && m.stats_today.total) || 0;
-            if (v > 0) { labels.push(`${m.code} · ${m.name_vi}`); values.push(v); colors.push(m.color || '#714b67'); }
+            if (v > 0) { labels.push(`${m.code} · ${m.name_vi}`); values.push(v); colors.push(m.color || '#0f5aa6'); }
         });
         $('chart-mod-count-total').textContent = `Hôm nay: ${values.reduce((a, b) => a + b, 0)} ca`;
         Object.values(this.charts).forEach((c) => c.destroy());
@@ -386,7 +388,7 @@ const Dash = {
         box.innerHTML = this.mods.map((m) => {
             const t = m.stats_today || { success: 0, retrying: 0, failed: 0 };
             const badge = m.status === 'ACTIVE' ? 'success' : m.status === 'WARNING' ? 'warning' : m.status === 'ERROR' ? 'danger' : '';
-            return `<div class="o-card o-kanban-card ${this.focus === m.code ? 'selected' : ''}" style="--mod-color:${esc(m.color || '#714b67')}" onclick="Dash.openFocus('${esc(m.code)}')">
+            return `<div class="o-card o-kanban-card ${this.focus === m.code ? 'selected' : ''}" style="--mod-color:${esc(m.color || '#0f5aa6')}" onclick="Dash.openFocus('${esc(m.code)}')">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
                     <span class="title">${esc(m.name_vi)}</span><span class="o-tag">${esc(m.code)}</span></div>
                 <div class="o-small o-muted">${esc(m.sop_name || '')}</div>
@@ -1109,6 +1111,9 @@ const Settings = {
         const his = c.his || {};
         $('his-enabled').checked = !!his.enabled; set('his-server', his.server); set('his-port', his.port || 1433); set('his-database', his.database);
         set('his-user', his.user); this.setSecret('his-password', his.password); set('his-max-range', his.max_range_days || 31);
+        const qr = c.pacs_qr || {};
+        $('qr-enabled').checked = qr.enabled !== false; set('qr-ip', qr.ip); set('qr-port', qr.port || ''); set('qr-called', qr.called_ae_title);
+        set('qr-timeout', qr.timeout_sec || 20); set('qr-max', qr.max_studies || 50);
         const h = c.pacs_hl7 || {};
         $('hl7-enabled').checked = !!h.enabled; set('hl7-ftp-host', h.ftp_host); set('hl7-ftp-port', h.ftp_port || 21); set('hl7-ftp-user', h.ftp_user);
         this.setSecret('hl7-ftp-password', h.ftp_password); set('hl7-ftp-folder', h.ftp_folder || '/hl7'); set('hl7-msg-start', h.message_id_start || 900000001);
@@ -1194,6 +1199,10 @@ const Settings = {
         c.his = Object.assign({}, c.his, this.hisForm());
         c.his.modality_map = this.collectModalityMap();
         c.pacs_hl7 = Object.assign({}, c.pacs_hl7, this.hl7Form());
+        c.pacs_qr = Object.assign({}, c.pacs_qr, {
+            enabled: $('qr-enabled').checked, ip: $('qr-ip').value.trim(), port: parseInt($('qr-port').value, 10) || 0,
+            called_ae_title: $('qr-called').value.trim(), timeout_sec: parseInt($('qr-timeout').value, 10) || 20,
+            max_studies: parseInt($('qr-max').value, 10) || 50 });
         const webPort = parseInt($('web-port').value, 10), scPort = parseInt($('sc-port').value, 10);
         if (!(webPort >= 1 && webPort <= 65535) || !(scPort >= 1 && scPort <= 65535) || webPort === scPort) {
             Notify.err('Cổng không hợp lệ (1-65535) hoặc cổng Web trùng cổng Storage Commitment');

@@ -8,7 +8,7 @@
 
 Cấu hình (config.yaml):
     pacs_qr:
-      enabled: false          # công tắc - mặc định TẮT
+      enabled: true           # công tắc - mặc định BẬT (từ v2.2.5); thiếu mục pacs_qr cũng coi là bật
       called_ae_title: ''     # trống = pacs.called_ae_title
       ip: ''                  # trống = pacs.ip
       port: 0                 # 0 = pacs.port
@@ -76,7 +76,9 @@ class PacsQuery:
     def __init__(self, app_config, logger=None):
         pacs = app_config.get('pacs') or {}
         qr = app_config.get('pacs_qr') or {}
-        self.enabled = bool(qr.get('enabled'))
+        # Mặc định BẬT (v2.2.5): PACS đã cho AE của Gateway C-FIND + C-GET. Máy cài trước v2.2.4 không có mục
+        # pacs_qr trong config.yaml (bản vá không ghi đè config.yaml) -> vẫn bật. Tắt: pacs_qr.enabled: false.
+        self.enabled = bool(qr.get('enabled', True))
         self.ip = qr.get('ip') or pacs.get('ip')
         self.port = int(qr.get('port') or pacs.get('port') or 0)
         self.called_ae_title = qr.get('called_ae_title') or pacs.get('called_ae_title')

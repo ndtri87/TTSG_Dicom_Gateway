@@ -136,6 +136,14 @@ def cfg(port, enabled=True):
             'pacs_qr': {'enabled': enabled, 'timeout_sec': 5}}
 
 
+def test_enabled_by_default_when_section_missing():
+    # Máy cài trước v2.2.4: config.yaml không có mục pacs_qr (bản vá không ghi đè config) -> mặc định BẬT
+    base = {'pacs': {'ip': '127.0.0.1', 'port': 104, 'called_ae_title': 'PACSTTSG'}}
+    assert PacsQuery(base).enabled
+    assert PacsQuery(dict(base, pacs_qr={'timeout_sec': 5})).enabled
+    assert not PacsQuery(dict(base, pacs_qr={'enabled': False})).enabled
+
+
 def test_disabled_and_validation(pacs):
     port, _, _ = pacs
     with pytest.raises(PacsQueryError) as e:
